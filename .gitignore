@@ -1,0 +1,27 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.tfstate.lock.info
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Saved plans (binary, machine-specific)
+tfplan
+tfplan-*
+
+# Run logs (may contain resource IDs / IPs)
+*.log
+
+# Secrets / licenses / keys
+*.pem
+*.key
+*.lic
+license*.lic
+
+# Python
+__pycache__/
+*.pyc

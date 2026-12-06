@@ -1,0 +1,211 @@
+# FortiGate Active/Active IPsec Hub on AWS
+
+A two-FortiGate Active/Active hub in an AWS "security VPC" that terminates two
+site-to-site IPsec tunnels from a remote-branch FortiGate (the simulated
+"Singtel" site). Both hubs also run GRE + eBGP to an AWS Transit Gateway, so
+workloads in the App VPCs reach the branch network through
+`App VPC -> TGW -> hub FGT -> IPsec -> remote FGT -> branch LAN`.
+
+Everything is created by Terraform except the tunnel + BGP configuration on the
+three FortiGates, which is pushed afterwards by `provision_fgt.py` (that config
+depends on the FortiGates' public EIPs, which are only known after `apply`).
+
+---
+
+## Topology
+
+```
+                 App VPC1 192.168.50.0/24          App VPC2 192.168.100.0/24
+                 (Ubuntu 192.168.50.200)            (Ubuntu 192.168.100.200)
+                          \                                /
+                           \        Transit Gateway (ASN 64512, 3 VPCs)
+                            \              /          \
+                             GRE + eBGP   /            \  GRE + eBGP
+                          +-------------+              +-------------+
+                          | Hub FGT #1  |              | Hub FGT #2  |
+                          | AS 7115     |              | AS 7116     |
+                          +------+------+              +------+------+
+                                 |  IPsec (169.254.1.0/30)  |  IPsec (169.254.1.4/30)
+                                 +-----------+  +----------+
+                                             |  |
+                                       +-----+--+-----+
+                                       | Remote FGT   |
+                                       | AS 65010     |
+                                       +------+-------+
+                                        port2 |
+                                    Remote VPC 172.16.0.0/24
+                                    (Ubuntu 172.16.0.100 behind FGT)
+```
+
+Key addresses / identifiers:
+
+| Item                     | Value                                              |
+|--------------------------|----------------------------------------------------|
+| Region / AZs             | ap-northeast-2 / ap-northeast-2a, -2c              |
+| Hub security VPC         | 10.0.0.0/24                                        |
+| Hub FGT #1 (port1/2/3)   | 10.0.0.5 / 10.0.0.21 / 10.0.0.54 (AS 7115)         |
+| Hub FGT #2 (port1/2/3)   | 10.0.0.70 / 10.0.0.86 / 10.0.0.118 (AS 7116)       |
+| App VPC1 / Ubuntu        | 192.168.50.0/24 / 192.168.50.200                   |
+| App VPC2 / Ubuntu        | 192.168.100.0/24 / 192.168.100.200                 |
+| Remote branch VPC        | 172.16.0.0/24                                      |
+| Remote FGT (port1/2)     | 172.16.0.5 / 172.16.0.68 (AS 65010)                |
+| Remote Ubuntu            | 172.16.0.100 (no public IP, behind the FGT)        |
+| TGW ASN                  | 64512                                              |
+| TGW Connect inside CIDRs | hub1 169.254.120.0/29, hub2 169.254.102.0/29        |
+| IPsec tunnel /30s        | hub1 169.254.1.0/30, hub2 169.254.1.4/30            |
+| IPsec PSK                | `Fortinet_IPsec_2026!`                             |
+| FortiGate admin          | user `admin`, SSH key auth (EC2 key pair)          |
+| Admin GUI port           | 8443 (HTTPS)                                        |
+
+FortiGate AMI: FGTVM-8.0.2, PAYG, x86_64, `c5.xlarge`. Test VMs are `t3.micro`
+Ubuntu 22.04. The EC2 key pair is `ibnu-seoul`.
+
+---
+
+## Prerequisites
+
+* Terraform >= 1.0 (tested on 1.17.2) and the AWS provider (installed by `init`).
+* AWS credentials for the deploying account. On the Hermes host these come from
+  the EC2 instance role `terraform-role-ec2` (leave `access_key`/`secret_key`
+  empty in `terraform.tfvars`; the AWS provider uses the default credential
+  chain). That role can manage EC2/IAM/TGW but has **no** pricing or Cost
+  Explorer access.
+* The SSH private key for `ibnu-seoul` at `/home/ubuntu/ibnu-seoul.pem`
+  (referenced by the helper scripts).
+* Python with **paramiko** for the helper scripts. The system `python3` does
+  NOT have it; use the Hermes tools interpreter instead:
+
+  ```
+  PY=/home/ubuntu/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3
+  ```
+
+---
+
+## START (build / bring the lab back up)
+
+```bash
+cd /home/ubuntu/projects/fgt-aa-ipsec-hub
+
+# 1. Providers (only needed once, or after changing versions.tf)
+terraform init
+
+# 2. Review, then build all AWS resources (~10-15 min)
+terraform plan
+terraform apply -auto-approve
+
+# 3. Push the IPsec + eBGP config to the three FortiGates.
+#    Must run AFTER apply because it uses the EIPs from the outputs.
+/home/ubuntu/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3 provision_fgt.py
+```
+
+`provision_fgt.py` reads `terraform output -json`, configures hub1, hub2 and the
+remote FGT, then prints the tunnel and BGP summary of each device for a first
+sanity check. **Every `apply` allocates new public EIPs**, so the provision step
+must be re-run after every fresh apply.
+
+---
+
+## VERIFY / STATUS CHECKS
+
+Public endpoints (from `terraform output`):
+
+| Output               | Meaning                                              |
+|----------------------|------------------------------------------------------|
+| `FGTPublicIP`        | Hub FGT #1 public IP (SSH / IPsec / management, 8443)|
+| `FGTPublicIP2`       | Hub FGT #2 public IP                                 |
+| `RemoteFGTIP`        | Remote branch FGT public IP                          |
+| `AppVPC*Ubuntu*IP`   | App VPC Ubuntu public/private IP                     |
+| `RemoteUbuntuPrivateIP` | Branch Ubuntu (reachable only through the tunnel) |
+
+Tunnel + BGP status from the FortiGates:
+
+```bash
+PY=/home/ubuntu/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3
+cd /home/ubuntu/projects/fgt-aa-ipsec-hub
+
+# Per device (replace IP with the current output values)
+$PY fgt_cli.py <fgt-ip> "get vpn ipsec tunnel summary" "get router info bgp summary"
+
+# Reachability from the branch Ubuntu across the tunnel:
+#   ssh to the branch Ubuntu through the remote FGT VIP (port 2222), then ping
+ssh -i /home/ubuntu/ibnu-seoul.pem -p 2222 ubuntu@<RemoteFGTIP> \
+  'ping -c 4 192.168.50.200; ping -c 4 192.168.100.200'
+```
+
+Healthy state looks like: each hub shows one `to-branch` tunnel with
+`selectors(total,up): 1/1`; the remote FGT shows both `to-hub1` and `to-hub2`
+up; all BGP neighbours in `Established` with prefix counts; and the branch
+Ubuntu pings both App VPC Ubuntus with 0% loss.
+
+The branch Ubuntu is reachable from outside only through the remote FGT VIP on
+`<RemoteFGTIP>:2222`. The App VPC Ubuntus are exposed through hub VIPs on
+`<FGTPublicIP>:2222` (app1) and `<FGTPublicIP2>`/`:2223` (app2), subject to the
+hub port1 security group.
+
+Helper scripts in the project dir:
+* `fgt_cli.py <host> "cmd" ...` - run raw FortiOS CLI commands over SSH.
+* `pingtest.py <host> <src> <dst> [count]` - `execute ping` from an FGT.
+* `debugflow.py <host> <port>` / `sniff.py` - packet-trace debugging.
+
+---
+
+## STOP (tear everything down to save cost)
+
+```bash
+cd /home/ubuntu/projects/fgt-aa-ipsec-hub
+terraform destroy -auto-approve
+```
+
+This deletes **all** billable resources: the 3 FortiGates, the 3 Ubuntu VMs,
+the 4 VPCs, the Transit Gateway + attachments/peers, all ENIs, EIPs, subnets,
+route tables, security groups, and the IAM role/profile. Nothing in this stack is
+intentionally kept running between sessions.
+
+Confirm it is gone:
+
+```bash
+terraform state list          # should print nothing
+terraform output              # should be empty
+```
+
+The Terraform code and the FortiGate bootstrap templates stay in git, so the lab
+can be rebuilt later with the START steps above. Add `-auto-approve` only after
+you have reviewed the destroy plan once.
+
+---
+
+## Files
+
+| File                                        | Purpose                                                        |
+|---------------------------------------------|----------------------------------------------------------------|
+| `versions.tf`, `provider.tf`                | Provider + version pins, AWS provider and random suffix        |
+| `variables.tf`                              | All variables: VPC CIDs, FGT IPs, AMIs, sizes, PSK, ASNs       |
+| `terraform.tfvars`                          | Our values: region, AZs, `c5.xlarge`, key name, admin port      |
+| `vpc.tf`, `network.tf`                      | VPCs, subnets, route tables, SGs, EIPs, routes                 |
+| `transitgwy.tf`                             | Transit Gateway, attachments, Connect peers, route props       |
+| `fgt-hub1.tf`, `fgt-hub2.tf`                | The two hub FortiGate instances + ENIs                         |
+| `fgt-remote.tf`                             | The remote-branch FortiGate instance + ENIs                    |
+| `ubuntu.tf`                                 | The three Ubuntu test VMs + their security groups              |
+| `iamrole.tf`                                | IAM role/profile for the FortiGates (HA failover)              |
+| `fgtvm.conf`, `fgtvm2.conf`, `fgt-remote.conf` | FortiGate cloud-init bootstrap (interfaces, GRE, BGP to TGW) |
+| `provision_fgt.py`                          | Pushes IPsec phase1/2 + eBGP + policies after apply            |
+| `fgt_cli.py`, `pingtest.py`, `debugflow.py`, `sniff.py` | Operational/diagnostic helpers                     |
+| `output.tf`                                 | Terraform outputs (EIPs, instance IDs, VPC/Ubuntu IPs)         |
+
+---
+
+## Troubleshooting notes
+
+* **`ModuleNotFoundError: No module named 'paramiko'`** - the project scripts
+  need paramiko. Run them with
+  `/home/ubuntu/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3`
+  (it has paramiko installed); the plain `/usr/bin/python3` does not.
+* **`ping` from a FortiGate sourcing a host IP shows 100% loss** - e.g. sourcing
+  `172.16.0.100` on the remote FGT. That address belongs to the branch Ubuntu,
+  not the FGT, so it is an invalid source and the ping fails. Test reachability
+  from the Ubuntu VM itself (through the tunnel) instead.
+* **App VPC VIPs unreachable from outside** - the hub FGT port1 security group
+  may not allow your source IP. That is not a tunnel problem; check
+  `get vpn ipsec tunnel summary` on the hubs first.
+* **After any re-apply, re-run `provision_fgt.py`.** New EIPs mean the IPsec
+  peer addresses and the remote-GW config must be rebuilt.
