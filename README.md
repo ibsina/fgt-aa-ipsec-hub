@@ -57,8 +57,16 @@ Key addresses / identifiers:
 | FortiGate admin          | user `admin`, SSH key auth (EC2 key pair)          |
 | Admin GUI port           | 8443 (HTTPS)                                        |
 
-FortiGate AMI: FGTVM-8.0.2, PAYG, x86_64, `c5.xlarge`. Test VMs are `t3.micro`
-Ubuntu 22.04. The EC2 key pair is `ibnu-seoul`.
+FortiGate AMI: FGTVM-8.0.2, PAYG, x86_64, `t3.small` (2 vCPU / 2 GB — enough for
+this lab, though Fortinet recommends >=4 GB; it is a supported type for 8.0 and 3 vCPU
+NICs cover the hubs' port1/2/3). Test VMs are `t3.micro` Ubuntu 22.04. The EC2 key pair
+is `ibnu-seoul`.
+
+The hub bootstrap (`fgtvm.conf` / `fgtvm2.conf`) enables asymmetric routing
+(`config system settings` / `set asymroute enable`). This is required: in the A/A
+setup a flow from the branch can arrive on one hub while its return comes back via
+the TGW VPC attachment, and without asymroute FortiOS drops it as reverse-path
+mismatch.
 
 ---
 
@@ -232,5 +240,12 @@ you have reviewed the destroy plan once.
 * **SSH to the branch Ubuntu times out** - confirm your source IP is inside
   `ssh_allowed_cidrs` in `terraform.tfvars`, and re-apply after changing it so
   the security group is updated.
+* **Branch <-> App VPC traffic fails even though the tunnels and BGP are up** - the
+  A/A hubs must run with asymmetric routing enabled. `fgtvm.conf` / `fgtvm2.conf`
+  already set `config system settings` / `set asymroute enable`; if you built the
+  hubs from an older bootstrap, set it live. Verify with `show system settings`.
+  Without it, a branch flow that returns through the TGW VPC attachment on the other
+  hub is dropped (reverse-path mismatch). Symptom: the FortiGate itself can ping the
+  App VMs, but VMs/behind-FGT hosts cannot.
 * **After any re-apply, re-run `provision_fgt.py`.** New EIPs mean the IPsec
   peer addresses and the remote-GW config must be rebuilt.

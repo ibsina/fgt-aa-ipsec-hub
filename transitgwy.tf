@@ -101,12 +101,12 @@ resource "aws_ec2_transit_gateway_route_table_association" "tgw-rt-vpc-customer2
   transit_gateway_route_table_id = aws_ec2_transit_gateway_route_table.tgwy-vpc-route.id
 }
 
-# Route Tables Associations - Connect
-resource "aws_ec2_transit_gateway_route_table_association" "tgw-rt-vpc-connect-assoc" {
-  transit_gateway_attachment_id  = aws_ec2_transit_gateway_vpc_attachment.tgw-att-vpc-fgt.id
-  transit_gateway_route_table_id = aws_ec2_transit_gateway.terraform-tgwy.association_default_route_table_id
-  #transit_gateway_route_table_id = aws_ec2_transit_gateway_route_table.tgwy-fgt-route.id
-}
+# NOTE: there is deliberately no explicit "associate the FGT VPC attachment with
+# the default route table" resource here. aws_ec2_transit_gateway_vpc_attachment
+# .tgw-att-vpc-fgt already sets transit_gateway_default_route_table_association
+# = true, so AWS associates it at creation time. Adding an explicit association
+# of the same attachment to the same route table fails with
+# Resource.AlreadyAssociated.
 
 # Route Tables Propagations - FGT VPC Route
 # FGT VPC route propagation on default route table
@@ -124,16 +124,12 @@ resource "aws_ec2_transit_gateway_route_table_propagation" "tgw-rt-prop-connect"
   transit_gateway_route_table_id = aws_ec2_transit_gateway_route_table.tgwy-vpc-route.id
 }
 
-# Route Tables Propagations - Customer VPC Route
-resource "aws_ec2_transit_gateway_route_table_propagation" "tgw-rt-prop-fgt-w-cs" {
-  transit_gateway_attachment_id  = aws_ec2_transit_gateway_vpc_attachment.tgw-att-vpc-vpc1.id
-  transit_gateway_route_table_id = aws_ec2_transit_gateway.terraform-tgwy.association_default_route_table_id
-  #transit_gateway_route_table_id = aws_ec2_transit_gateway_route_table.tgwy-fgt-route.id
-}
+# NOTE: no explicit propagation of the App VPC1 attachment into the default
+# route table here. aws_ec2_transit_gateway_vpc_attachment.tgw-att-vpc-vpc1 sets
+# transit_gateway_default_route_table_propagation = true, so AWS enables it at
+# creation; an explicit propagation would fail with
+# TransitGatewayRouteTablePropagation.Duplicate.
 
-# Route Tables Propagations -Customer VPC2 Route
-resource "aws_ec2_transit_gateway_route_table_propagation" "tgw-rt-prop-fgt-w-cs2" {
-  transit_gateway_attachment_id  = aws_ec2_transit_gateway_vpc_attachment.tgw-att-vpc-vpc2.id
-  transit_gateway_route_table_id = aws_ec2_transit_gateway.terraform-tgwy.association_default_route_table_id
-  #transit_gateway_route_table_id = aws_ec2_transit_gateway_route_table.tgwy-fgt-route.id
-}
+# NOTE: as above, App VPC2's propagation into the default route table is handled
+# by transit_gateway_default_route_table_propagation = true on
+# aws_ec2_transit_gateway_vpc_attachment.tgw-att-vpc-vpc2.

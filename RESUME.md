@@ -67,14 +67,28 @@ branch private route table, since the default route no longer goes through the F
 `<RemoteFGTIP>:2222` VIP path to this VM is now asymmetric and stops working. See README.
 
 ## Gotchas hit (fix in the .tf / script)
-1. **EC2 Internet Gateway quota = 5/region** and 2 were pre-existing -> cannot add an IGW to
+1. **FortiGate A/A hubs need `set asymroute enable`** (`config system settings`). Without
+   it, branch<->App-VPC flows fail: the request can arrive on one hub while the reply comes
+   back via the TGW VPC attachment, and FortiOS's reverse-path check drops it. Symptom: the
+   hub FGT can `execute ping` the App VM (0% loss) but the branch FGT / branch Ubuntu cannot.
+   Baked into `fgtvm.conf` / `fgtvm2.conf`.
+2. **Don't duplicate TGW default route-table association/propagation.** The template sets
+   `transit_gateway_default_route_table_association`/`..._propagation = true` on the
+   attachments AND had explicit `aws_ec2_transit_gateway_route_table_association`/
+   `_propagation` resources for the same targets; applying both fails with
+   `Resource.AlreadyAssociated` / `TransitGatewayRouteTablePropagation.Duplicate`. The
+   explicit duplicates were removed from `transitgwy.tf`.
+3. **EC2 Internet Gateway quota = 5/region** and 2 were pre-existing -> cannot add an IGW to
    both App VPCs. Dropped App-VPC IGWs; App Ubuntus sit in the private (TGW) subnets.
-2. **AWS reserves the first 4 IPs** of every subnet -> FGT port2 IP must not be .65-.67.
-3. **FortiOS IPsec tunnel interfaces require a /32 IP** (`set ip x.x.x.x 255.255.255.255`),
+4. **AWS reserves the first 4 IPs** of every subnet -> FGT port2 IP must not be .65-.67.
+5. **FortiOS IPsec tunnel interfaces require a /32 IP** (`set ip x.x.x.x 255.255.255.255`),
    and the phase1 needs `set net-device enable` or the tunnel takes no IP and BGP stays Idle.
-4. **FortiGate VIP on AWS must use `extip 0.0.0.0`** (the EIP is 1:1 NAT'd to the private IP;
+6. **FortiGate VIP on AWS must use `extip 0.0.0.0`** (the EIP is 1:1 NAT'd to the private IP;
    the firewall only sees the private destination). Using the public EIP makes the VIP never match.
-5. VIP port-forward policy `service` must match the **external** port (or `ALL`), not `SSH`.
+7. VIP port-forward policy `service` must match the **external** port (or `ALL`), not `SSH`.
+8. **Remote-branch Ubuntu direct SSH**: its subnet default route is the IGW and it has its own
+   EIP; port 22 is restricted to `ssh_allowed_cidrs`. The old FGT VIP path to it is now
+   asymmetric and no longer used.
 
 ## Teardown / redeploy
 - Redeploy: `cd /home/ubuntu/projects/fgt-aa-ipsec-hub && terraform apply -auto-approve`,

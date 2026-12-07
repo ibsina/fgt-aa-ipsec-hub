@@ -12,7 +12,7 @@ az2    = "ap-northeast-2c"
 license_type = "payg"
 
 // Instance size (x86_64) for the FortiGates
-size = "c5.xlarge"
+size = "t3.small"
 
 // Existing EC2 key pair used for SSH to the FortiGates / Ubuntu VMs
 keyname = "ibnu-seoul"
