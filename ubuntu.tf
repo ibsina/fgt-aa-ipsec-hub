@@ -53,14 +53,14 @@ resource "aws_security_group" "ubuntu2_sg" {
 // SG for the remote-branch Ubuntu (behind the branch FGT)
 resource "aws_security_group" "remote_ubuntu_sg" {
   name        = "Remote Ubuntu SG"
-  description = "Remote branch Ubuntu - SSH + ICMP"
+  description = "Remote branch Ubuntu - SSH (restricted) + ICMP"
   vpc_id      = aws_vpc.remote-vpc.id
 
   ingress {
     from_port   = 22
     to_port     = 22
     protocol    = "6"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = var.ssh_allowed_cidrs
   }
 
   ingress {
@@ -145,5 +145,17 @@ resource "aws_instance" "remoteubuntu" {
 
   tags = {
     Name = "Ubuntu-RemoteBranch"
+  }
+}
+
+// Elastic IP so the remote-branch Ubuntu has its own public address and can be
+// SSH'd into directly (its subnet default route now points at the IGW), instead
+// of only through the branch FGT VIP port-forward.
+resource "aws_eip" "RemoteUbuntuEIP" {
+  depends_on = [aws_internet_gateway.remoteigw]
+  domain     = "vpc"
+  instance   = aws_instance.remoteubuntu.id
+  tags = {
+    Name = "remote-ubuntu-eip"
   }
 }

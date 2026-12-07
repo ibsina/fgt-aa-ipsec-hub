@@ -19,3 +19,8 @@ keyname = "ibnu-seoul"
 
 // Admin HTTPS port
 adminsport = "8443"
+
+// Source CIDR(s) allowed to SSH directly into the remote-branch Ubuntu VM.
+// Restrict this to your own admin IP/CIDR.
+ssh_allowed_cidrs = ["176.23.0.0/16"]
+

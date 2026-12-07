@@ -158,11 +158,28 @@ resource "aws_route" "remotepublicexternal" {
   gateway_id             = aws_internet_gateway.remoteigw.id
 }
 
-// default route of the branch private subnet -> the branch FGT (port2)
+// default route of the branch private subnet -> IGW, so the behind-FGT Ubuntu
+// has direct internet access and can be reached directly on its own EIP.
+// App-VPC reachability is preserved by the more-specific routes below.
 resource "aws_route" "remoteprivatedefault" {
-  depends_on             = [aws_instance.fgtrem]
   route_table_id         = aws_route_table.remoteprivatert.id
   destination_cidr_block = "0.0.0.0/0"
+  gateway_id             = aws_internet_gateway.remoteigw.id
+}
+
+// Keep the branch-private subnet able to reach the App VPCs through the branch
+// FGT (port2) -> IPsec -> hub -> TGW, even though the default route is now IGW.
+resource "aws_route" "remoteprivate_app1" {
+  depends_on             = [aws_instance.fgtrem]
+  route_table_id         = aws_route_table.remoteprivatert.id
+  destination_cidr_block = var.csvpccidr
+  network_interface_id   = aws_network_interface.rem-eth1.id
+}
+
+resource "aws_route" "remoteprivate_app2" {
+  depends_on             = [aws_instance.fgtrem]
+  route_table_id         = aws_route_table.remoteprivatert.id
+  destination_cidr_block = var.cs2vpccidr
   network_interface_id   = aws_network_interface.rem-eth1.id
 }
 

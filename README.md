@@ -34,7 +34,7 @@ depends on the FortiGates' public EIPs, which are only known after `apply`).
                                        +------+-------+
                                         port2 |
                                     Remote VPC 172.16.0.0/24
-                                    (Ubuntu 172.16.0.100 behind FGT)
+                                    (Ubuntu 172.16.0.100 behind FGT; own EIP)
 ```
 
 Key addresses / identifiers:
@@ -49,7 +49,7 @@ Key addresses / identifiers:
 | App VPC2 / Ubuntu        | 192.168.100.0/24 / 192.168.100.200                 |
 | Remote branch VPC        | 172.16.0.0/24                                      |
 | Remote FGT (port1/2)     | 172.16.0.5 / 172.16.0.68 (AS 65010)                |
-| Remote Ubuntu            | 172.16.0.100 (no public IP, behind the FGT)        |
+| Remote Ubuntu            | 172.16.0.100 (behind the FGT; own EIP, direct SSH) |
 | TGW ASN                  | 64512                                              |
 | TGW Connect inside CIDRs | hub1 169.254.120.0/29, hub2 169.254.102.0/29        |
 | IPsec tunnel /30s        | hub1 169.254.1.0/30, hub2 169.254.1.4/30            |
@@ -72,6 +72,8 @@ Ubuntu 22.04. The EC2 key pair is `ibnu-seoul`.
   Explorer access.
 * The SSH private key for `ibnu-seoul` at `/home/ubuntu/ibnu-seoul.pem`
   (referenced by the helper scripts).
+* `ssh_allowed_cidrs` in `terraform.tfvars` - the source CIDR(s) allowed to SSH
+  into the remote-branch Ubuntu. It has no default, so it must be set.
 * Python with **paramiko** for the helper scripts. The system `python3` does
   NOT have it; use the Hermes tools interpreter instead:
 
@@ -115,7 +117,8 @@ Public endpoints (from `terraform output`):
 | `FGTPublicIP2`       | Hub FGT #2 public IP                                 |
 | `RemoteFGTIP`        | Remote branch FGT public IP                          |
 | `AppVPC*Ubuntu*IP`   | App VPC Ubuntu public/private IP                     |
-| `RemoteUbuntuPrivateIP` | Branch Ubuntu (reachable only through the tunnel) |
+| `RemoteUbuntuPrivateIP` | Branch Ubuntu private IP                             |
+| `RemoteUbuntuPublicIP`  | Branch Ubuntu EIP - direct SSH, restricted to ssh_allowed_cidrs |
 
 Tunnel + BGP status from the FortiGates:
 
@@ -127,8 +130,8 @@ cd /home/ubuntu/projects/fgt-aa-ipsec-hub
 $PY fgt_cli.py <fgt-ip> "get vpn ipsec tunnel summary" "get router info bgp summary"
 
 # Reachability from the branch Ubuntu across the tunnel:
-#   ssh to the branch Ubuntu through the remote FGT VIP (port 2222), then ping
-ssh -i /home/ubuntu/ibnu-seoul.pem -p 2222 ubuntu@<RemoteFGTIP> \
+#   ssh straight into the branch Ubuntu on its own EIP, then ping
+ssh -i /home/ubuntu/ibnu-seoul.pem ubuntu@<RemoteUbuntuPublicIP> \
   'ping -c 4 192.168.50.200; ping -c 4 192.168.100.200'
 ```
 
@@ -137,10 +140,26 @@ Healthy state looks like: each hub shows one `to-branch` tunnel with
 up; all BGP neighbours in `Established` with prefix counts; and the branch
 Ubuntu pings both App VPC Ubuntus with 0% loss.
 
-The branch Ubuntu is reachable from outside only through the remote FGT VIP on
-`<RemoteFGTIP>:2222`. The App VPC Ubuntus are exposed through hub VIPs on
-`<FGTPublicIP>:2222` (app1) and `<FGTPublicIP2>`/`:2223` (app2), subject to the
-hub port1 security group.
+Direct access to the remote-branch Ubuntu:
+* The branch Ubuntu has its own Elastic IP (`RemoteUbuntuPublicIP`) and its
+  subnet's default route (0.0.0.0/0) now points at the remote VPC's internet
+  gateway, so you SSH straight to `ubuntu@<RemoteUbuntuPublicIP>` with the
+  `ibnu-seoul` key - no jump via the branch FGT.
+* SSH (port 22) on that VM is allowed only from `ssh_allowed_cidrs` in
+  `terraform.tfvars` (currently `176.23.0.0/16`); anything outside is blocked at
+  the security group.
+* Branch-to-App-VPC reachability is preserved by more-specific routes in the
+  branch private subnet route table (`192.168.50.0/24` and `192.168.100.0/24`
+  -> branch FGT port2), so the Ubuntu still crosses the IPsec tunnel for the App
+  VPCs while everything else goes out the IGW.
+* Trade-off: the old branch FGT VIP port-forward (`<RemoteFGTIP>:2222`) no
+  longer works for this VM - with the default route on the IGW its replies now
+  leave with the Ubuntu's own EIP, making the VIP path asymmetric. Use the EIP.
+
+The App VPC Ubuntus are still exposed through hub VIPs on `<FGTPublicIP>:2222`
+(app1) and `<FGTPublicIP2>`/`:2223` (app2), subject to the hub port1 security
+group. Their port-22 SGs stay open to 0.0.0.0/0 (only the remote Ubuntu was
+restricted).
 
 Helper scripts in the project dir:
 * `fgt_cli.py <host> "cmd" ...` - run raw FortiOS CLI commands over SSH.
@@ -185,7 +204,7 @@ you have reviewed the destroy plan once.
 | `transitgwy.tf`                             | Transit Gateway, attachments, Connect peers, route props       |
 | `fgt-hub1.tf`, `fgt-hub2.tf`                | The two hub FortiGate instances + ENIs                         |
 | `fgt-remote.tf`                             | The remote-branch FortiGate instance + ENIs                    |
-| `ubuntu.tf`                                 | The three Ubuntu test VMs + their security groups              |
+| `ubuntu.tf`                                 | The three Ubuntu test VMs, their SGs, remote-Ubuntu EIP        |
 | `iamrole.tf`                                | IAM role/profile for the FortiGates (HA failover)              |
 | `fgtvm.conf`, `fgtvm2.conf`, `fgt-remote.conf` | FortiGate cloud-init bootstrap (interfaces, GRE, BGP to TGW) |
 | `provision_fgt.py`                          | Pushes IPsec phase1/2 + eBGP + policies after apply            |
@@ -207,5 +226,11 @@ you have reviewed the destroy plan once.
 * **App VPC VIPs unreachable from outside** - the hub FGT port1 security group
   may not allow your source IP. That is not a tunnel problem; check
   `get vpn ipsec tunnel summary` on the hubs first.
+* **Branch Ubuntu not reachable on `<RemoteFGTIP>:2222`** - expected now. Its
+  subnet default route goes to the IGW, so the FGT VIP port-forward is
+  asymmetric; SSH to `<RemoteUbuntuPublicIP>` instead.
+* **SSH to the branch Ubuntu times out** - confirm your source IP is inside
+  `ssh_allowed_cidrs` in `terraform.tfvars`, and re-apply after changing it so
+  the security group is updated.
 * **After any re-apply, re-run `provision_fgt.py`.** New EIPs mean the IPsec
   peer addresses and the remote-GW config must be rebuilt.

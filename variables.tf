@@ -534,6 +534,12 @@ variable "remoteubuntupriip" {
   default = "172.16.0.100"
 }
 
+// Source CIDR(s) allowed to SSH directly into the remote-branch Ubuntu VM.
+// No default on purpose: it must be set explicitly in terraform.tfvars.
+variable "ssh_allowed_cidrs" {
+  type = list(string)
+}
+
 // ==========================================================================
 // Ubuntu test VMs
 // ==========================================================================

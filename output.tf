@@ -33,6 +33,11 @@ output "RemoteUbuntuPrivateIP" {
   value = aws_instance.remoteubuntu.private_ip
 }
 
+output "RemoteUbuntuPublicIP" {
+  description = "Remote-branch Ubuntu EIP (direct SSH; SSH restricted to ssh_allowed_cidrs)"
+  value       = aws_eip.RemoteUbuntuEIP.public_ip
+}
+
 output "Username" {
   value = "admin"
 }

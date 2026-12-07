@@ -58,6 +58,14 @@ transit traffic to them. Workaround attempted: App-Ubuntu VIPs on the branch FGT
 over the IPsec path. Work left: finish verifying that path, or add an IGW (region IGW quota
 is 5; 2 are in use by other VPCs so only limited headroom).
 
+## Update (direct SSH to the remote-branch Ubuntu)
+The remote-VPC Ubuntu now gets its own EIP and its subnet's default route (0.0.0.0/0) points
+to the remote IGW, so it is reachable directly with no jump through the FGT VIP. Port 22 is
+restricted to `ssh_allowed_cidrs` (terraform.tfvars). Branch->App-VPC reachability is kept
+via explicit routes (192.168.50.0/24, 192.168.100.0/24 -> branch FGT port2) added to the
+branch private route table, since the default route no longer goes through the FGT. The old
+`<RemoteFGTIP>:2222` VIP path to this VM is now asymmetric and stops working. See README.
+
 ## Gotchas hit (fix in the .tf / script)
 1. **EC2 Internet Gateway quota = 5/region** and 2 were pre-existing -> cannot add an IGW to
    both App VPCs. Dropped App-VPC IGWs; App Ubuntus sit in the private (TGW) subnets.
