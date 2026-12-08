@@ -10,7 +10,7 @@ import time
 
 import paramiko
 
-KEY = "/home/ubuntu/ibnu-seoul.pem"
+KEY = "/home/ubuntu/projects/fgt-aa-ipsec-hub/isina-key-my.pem"
 
 
 def drain(chan, seconds):

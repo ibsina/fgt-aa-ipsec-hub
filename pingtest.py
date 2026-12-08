@@ -5,7 +5,7 @@ import time
 
 import paramiko
 
-KEY = "/home/ubuntu/ibnu-seoul.pem"
+KEY = "/home/ubuntu/projects/fgt-aa-ipsec-hub/isina-key-my.pem"
 host, src, dst = sys.argv[1], sys.argv[2], sys.argv[3]
 count = sys.argv[4] if len(sys.argv) > 4 else "5"
 

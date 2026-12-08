@@ -21,7 +21,7 @@ import time
 import paramiko
 
 DIR = "/home/ubuntu/projects/fgt-aa-ipsec-hub"
-KEY = "/home/ubuntu/ibnu-seoul.pem"
+KEY = "/home/ubuntu/projects/fgt-aa-ipsec-hub/isina-key-my.pem"
 PSK = "Fortinet_IPsec_2026!"
 REMOTE_ASN = 65010
 HUB1_ASN = 7115
@@ -357,10 +357,15 @@ def main():
     print("\n\n########## VERIFY ##########")
     for host, label in [(hub1, "HUB FGT1"), (hub2, "HUB FGT2"), (rem, "REMOTE FGT")]:
         print(f"\n===== {label} ({host}) =====")
-        print(run_show(host, [
+        cmds = [
             "get vpn ipsec tunnel summary",
             "get router info bgp summary",
-        ]))
+        ]
+        if label != "REMOTE FGT":
+            # FGSP session-sync verification on the two A/A hubs
+            cmds += ["get system ha status", "show system standalone-cluster",
+                     "diagnose sys session sync"]
+        print(run_show(host, cmds))
 
 
 if __name__ == "__main__":

@@ -41,7 +41,7 @@ Key addresses / identifiers:
 
 | Item                     | Value                                              |
 |--------------------------|----------------------------------------------------|
-| Region / AZs             | ap-northeast-2 / ap-northeast-2a, -2c              |
+| Region / AZs             | ap-southeast-5 (Malaysia) / ap-southeast-5a, -5c   |
 | Hub security VPC         | 10.0.0.0/24                                        |
 | Hub FGT #1 (port1/2/3)   | 10.0.0.5 / 10.0.0.21 / 10.0.0.54 (AS 7115)         |
 | Hub FGT #2 (port1/2/3)   | 10.0.0.70 / 10.0.0.86 / 10.0.0.118 (AS 7116)       |
@@ -60,13 +60,63 @@ Key addresses / identifiers:
 FortiGate AMI: FGTVM-8.0.2, PAYG, x86_64, `t3.small` (2 vCPU / 2 GB — enough for
 this lab, though Fortinet recommends >=4 GB; it is a supported type for 8.0 and 3 vCPU
 NICs cover the hubs' port1/2/3). Test VMs are `t3.micro` Ubuntu 22.04. The EC2 key pair
-is `ibnu-seoul`.
+is `isina-key-my` (private key `isina-key-my.pem` in this project dir).
 
 The hub bootstrap (`fgtvm.conf` / `fgtvm2.conf`) enables asymmetric routing
 (`config system settings` / `set asymroute enable`). This is required: in the A/A
 setup a flow from the branch can arrive on one hub while its return comes back via
 the TGW VPC attachment, and without asymroute FortiOS drops it as reverse-path
 mismatch.
+
+### FGSP session sync between the two A/A hubs
+
+The two hubs also run **FGSP** (FortiGate Session Life Support Protocol) so a
+session created on one hub is synchronised to the other - the point of an
+Active/Active pair (a flow can arrive on one hub and return through the other).
+Baked into `fgtvm.conf` / `fgtvm2.conf`:
+
+```
+config system standalone-cluster
+    set standalone-group-id 1
+    set group-member-id <0|1>          # hub1=0, hub2=1 (must differ)
+    config cluster-peer
+        edit 1
+            set peerip <peer port3>    # hub1 peer 10.0.0.118 / hub2 peer 10.0.0.54
+            set peervd "root"
+            set syncvd "root"
+            set interface "port3"
+            set source-ip <own port3>  # hub1 10.0.0.54 / hub2 10.0.0.118
+        next
+    end
+end
+config system ha
+    set session-pickup enable
+    set session-pickup-nat enable
+    set session-pickup-connectionless enable
+    set session-pickup-expectation enable
+end
+```
+
+The two hubs' port3 interfaces sit in **different** /28 subnets (hub1
+10.0.0.48/28, hub2 10.0.0.112/28), so each bootstrap also adds a route to the
+peer's port3 subnet via its own port3-subnet VPC router (`edit 5`: hub1
+`10.0.0.112/28 via 10.0.0.49`, hub2 `10.0.0.48/28 via 10.0.0.113`). Without it
+the FGSP heartbeat/session-sync traffic has no path (the route would fall to the
+default route on port1) and the sync counters stay at 0.
+
+**Config sync is deliberately NOT enabled** (`standalone-config-sync`). The two
+hubs intentionally carry *different* configs (BGP ASN 7115 vs 7116, their own
+GRE/TGW endpoints and tunnel IPs); config sync would let one unit overwrite the
+other and break the A/A design. Only sessions are synced.
+
+Verify FGSP:
+
+```bash
+$PY fgt_cli.py <hub-ip> "get system ha status"          # Mode: Standalone, ses_pickup: enable
+$PY fgt_cli.py <hub-ip> "show system standalone-cluster" # group-id 1 + cluster-peer
+$PY fgt_cli.py <hub-ip> "diagnose sys session sync"      # create/update>0, udp send/recv>0
+$PY fgt_cli.py <hub-ip> "diagnose sys session list" | grep -c syn_ses  # synced on the peer
+```
 
 ---
 
@@ -78,8 +128,9 @@ mismatch.
   empty in `terraform.tfvars`; the AWS provider uses the default credential
   chain). That role can manage EC2/IAM/TGW but has **no** pricing or Cost
   Explorer access.
-* The SSH private key for `ibnu-seoul` at `/home/ubuntu/ibnu-seoul.pem`
-  (referenced by the helper scripts).
+* The SSH private key for `isina-key-my` at
+  `/home/ubuntu/projects/fgt-aa-ipsec-hub/isina-key-my.pem` (referenced by the
+  helper scripts). The key pair must exist in the target region.
 * `ssh_allowed_cidrs` in `terraform.tfvars` - the source CIDR(s) allowed to SSH
   into the remote-branch Ubuntu. It has no default, so it must be set.
 * Python with **paramiko** for the helper scripts. The system `python3` does
@@ -139,7 +190,7 @@ $PY fgt_cli.py <fgt-ip> "get vpn ipsec tunnel summary" "get router info bgp summ
 
 # Reachability from the branch Ubuntu across the tunnel:
 #   ssh straight into the branch Ubuntu on its own EIP, then ping
-ssh -i /home/ubuntu/ibnu-seoul.pem ubuntu@<RemoteUbuntuPublicIP> \
+ssh -i /home/ubuntu/projects/fgt-aa-ipsec-hub/isina-key-my.pem ubuntu@<RemoteUbuntuPublicIP> \
   'ping -c 4 192.168.50.200; ping -c 4 192.168.100.200'
 ```
 

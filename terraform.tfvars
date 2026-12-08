@@ -3,10 +3,10 @@
 access_key = ""
 secret_key = ""
 
-// Seoul region
-region = "ap-northeast-2"
-az1    = "ap-northeast-2a"
-az2    = "ap-northeast-2c"
+// Malaysia region (AWS Asia Pacific - Malaysia)
+region = "ap-southeast-5"
+az1    = "ap-southeast-5a"
+az2    = "ap-southeast-5c"
 
 // PAYG (on-demand AWS Marketplace) licensing
 license_type = "payg"
@@ -14,8 +14,9 @@ license_type = "payg"
 // Instance size (x86_64) for the FortiGates
 size = "t3.small"
 
-// Existing EC2 key pair used for SSH to the FortiGates / Ubuntu VMs
-keyname = "ibnu-seoul"
+// Existing EC2 key pair used for SSH to the FortiGates / Ubuntu VMs.
+// Private key copied into this project dir as isina-key-my.pem.
+keyname = "isina-key-my"
 
 // Admin HTTPS port
 adminsport = "8443"

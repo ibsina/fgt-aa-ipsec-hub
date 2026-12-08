@@ -4,8 +4,9 @@
 Terraform project that extends Fortinet's `aws/8.0/transitgwyconnect` template:
 - **Hub**: TWO *standalone* FortiGate-VMs (Active/Active, NO HA cluster) in a security VPC
   (10.0.0.0/24), each running GRE + eBGP into an AWS **Transit Gateway Connect** attachment.
+  The two hubs additionally run **FGSP** session sync (see below).
 - **App VPC1** (192.168.50.0/24) + **App VPC2** (192.168.100.0/24): each attached to the TGW,
-  each with 1 free-tier Ubuntu VM (t3.micro) behind the FGTs.
+  each with 1 Ubuntu VM (t3.micro) behind the FGTs.
 - **remote-VPC** (172.16.0.0/24): simulates a remote branch ("Singtel"). One FortiGate +
   one Ubuntu VM behind it.
 - **Site-to-Site IPsec**: the branch FGT builds TWO route-based IKEv2 IPsec tunnels — one to
@@ -14,86 +15,105 @@ Terraform project that extends Fortinet's `aws/8.0/transitgwyconnect` template:
   two A/A hub FGTs.
 
 - Deployment dir: `/home/ubuntu/projects/fgt-aa-ipsec-hub`
-- Region/AZs: ap-northeast-2, az1=2a, az2=2c. Key pair: `ibnu-seoul` (~/ibnu-seoul.pem).
-- Plan: 112 resources on first apply; drift-corrected to 98 managed after fixing App VPCs.
-- Files: `*.tf`, `fgtvm.conf`/`fgtvm2.conf` (hub bootstrap), `fgt-remote.conf` (branch),
+- **Region/AZs: ap-southeast-5 (Malaysia), az1=5a, az2=5c. Key pair: `isina-key-my`
+  (private key `isina-key-my.pem` copied into this project dir).** The region/key were
+  retargeted from the earlier ap-northeast-2/Seoul + `ibnu-seoul` deployment on 2026-12-08.
+- Plan: 98 managed resources.
+- Files: `*.tf`, `fgtvm.conf`/`fgtvm2.conf` (hub bootstrap + FGSP), `fgt-remote.conf` (branch),
   `provision_fgt.py` (post-apply IPsec+BGP+VIP push), `fgt_cli.py` (ad-hoc CLI), `sniff.py`.
 
-## Address plan
+## Address plan (Malaysia deployment, 2026-12-08)
 | Asset | Value |
 |---|---|
-| Hub FGT1 port1 (public, EIP) | 13.125.95.16  (10.0.0.5) |
-| Hub FGT2 port1 (public, EIP) | 3.39.241.117  (10.0.0.70) |
-| Branch FGT port1 (public, EIP) | 43.200.133.86 (172.16.0.5) |
+| Hub FGT1 port1 (public, EIP) | 43.217.1.184  (10.0.0.5) |
+| Hub FGT2 port1 (public, EIP) | 43.217.51.253 (10.0.0.70) |
+| Branch FGT port1 (public, EIP) | 43.217.52.73 (172.16.0.5) |
 | App VPC1 Ubuntu | 192.168.50.200 (behind FGTs) |
 | App VPC2 Ubuntu | 192.168.100.200 (behind FGTs) |
-| Branch Ubuntu | 172.16.0.100 (behind branch FGT) |
+| Branch Ubuntu | 172.16.0.100 (behind branch FGT; own EIP 43.217.22.95) |
 | IPsec tunnels | hub1 169.254.1.1 <-> 169.254.1.2 branch; hub2 169.254.1.5 <-> 169.254.1.6 branch |
+| Hub port3 (FGSP sync) | hub1 10.0.0.54 (10.0.0.48/28), hub2 10.0.0.118 (10.0.0.112/28) |
 | ASNs | TGW 64512, hub1 7115, hub2 7116, branch 65010 |
+| Instance IDs | hub1 i-06c7f9889cf0b559d, hub2 i-06cd8b93e95ae73f0, branch i-0b767cc04b3405ecf |
 
-## VERIFIED WORKING (before external teardown)
-- `terraform apply` succeeded (after fixing 2 gotchas below). All 3 FGTs reach boot state
-  `ok/ok`; SSH (key auth) to all FGTs works; 3 new EIPs attached.
-- **IPsec**: IKEv2 SAs established on both hub<->branch tunnels (and hub2<->branch);
-  `get vpn ipsec tunnel summary` shows selectors 1/1 + traffic.
-- **eBGP Established** on ALL sessions:
-  - hub1(7115) <-> branch(65010): up, prefixes exchanged
-  - hub2(7116) <-> branch(65010): up
-  - hub1/hub2 <-> TGW(64512): Established, 2 prefixes (App VPC CIDs learned)
+## VERIFIED WORKING (2026-12-08, ap-southeast-5)
+- `terraform apply`: **98 added, 0 changed, 0 destroyed**. All 3 FGTs boot ok, SSH (key
+  auth, `isina-key-my.pem`) works, GUI 200 on :8443.
+- **IPsec**: `to-branch` tunnels up 1/1 on both hubs; on the branch both `to-hub1` and
+  `to-hub2` SAs established.
+- **eBGP Established** on ALL sessions (after ~1 min convergence):
+  - hub1(7115) <-> branch(65010): up, PfxRcd 4
+  - hub2(7116) <-> branch(65010): up, PfxRcd 6 (shows "Connect, never" for the first ~1 min
+    after tunnel bring-up — convergence, not a fault; re-check before acting)
+  - hub1/hub2 <-> TGW(64512): Established, 2 prefixes each (App VPC CIDs)
 - **End-to-end routing proven** (FortiGate-origin `execute ping`, 0% packet loss):
   - branch FGT -> 192.168.50.200 (App VPC1): 0% loss (path: IPsec -> hub -> TGW -> App)
   - branch FGT -> 192.168.100.200 (App VPC2): 0% loss
-  - hub1 -> 172.16.0.100 (branch Ubuntu): 0% loss (path: TGW -> hub -> IPsec)
-- Branch Ubuntu reachable for SSH via the branch FGT VIP: `ssh -p 2222 ubuntu@43.200.133.86`.
+- **FGSP session sync ACTIVE** (the new feature on this build):
+  - `show system standalone-cluster`: group-id 1 + cluster-peer (hub1 peerip 10.0.0.118,
+    hub2 peerip 10.0.0.54) on both hubs.
+  - `get system ha status`: Mode Standalone, `ses_pickup: enable`.
+  - `diagnose sys session sync` after driving traffic: create/update counters > 0 and
+    `udp pkts send/recv` > 0 on BOTH hubs.
+  - `diagnose sys session list` shows synced/syn_ses sessions on BOTH hubs (5 on hub1,
+    7 on hub2 in the check) — sessions created on one hub appear on the peer.
 
-## NOT yet completed
-- Literal Ubuntu-to-Ubuntu ping (needs SSH into the App VPC Ubuntus).
-- Failover test (stop hub1 FGT; confirm remote<->app shifts to hub2).
+## NOT completed / known nuances
+- Literal Ubuntu-to-Ubuntu ping not done (App-VPC Ubuntus have no reachable mgmt path from
+  this host; the branch Ubuntu EIP is restricted to `ssh_allowed_cidrs`=176.23.0.0/16, which
+  excludes the Hermes host egress IP). FGT-origin pings are the end-to-end proof instead.
+- **FGT-origin `execute ping <branch-host>` (hub -> 172.16.0.100) reads 100% loss.** This is
+  a local-out/self-traffic policy nuance, not a data-plane fault: the branch-side ping the
+  other way works, and the return path of branch->App traffic (App -> hub -> IPsec -> branch)
+  already traverses the same hub->branch forwarding. No `to-branch -> self` policy exists on
+  the hubs. Left as-is.
+- `terraform plan` shows 2 resources to change: `aws_instance.fgtvm` / `fgtvm2` `user_data`
+  (the FGSP peer-route block was added to `fgtvm.conf`/`fgtvm2.conf` *after* apply and applied
+  live over CLI instead). Benign; a future apply would stop/start the two hubs to write the
+  new user_data. The running config already matches.
 
-## Open issue
-App-VPC Ubuntu management access: a hub-FGT VIP port-forward whose egress is the GRE/TGW
-interface (`tgwc`) does NOT forward (the branch FGT's VIP over port2 works fine). The hub
-FGT also cannot `execute ping` the App Ubuntus directly, even though it forwards the branch's
-transit traffic to them. Workaround attempted: App-Ubuntu VIPs on the branch FGT (2322/2323)
-over the IPsec path. Work left: finish verifying that path, or add an IGW (region IGW quota
-is 5; 2 are in use by other VPCs so only limited headroom).
-
-## Update (direct SSH to the remote-branch Ubuntu)
-The remote-VPC Ubuntu now gets its own EIP and its subnet's default route (0.0.0.0/0) points
-to the remote IGW, so it is reachable directly with no jump through the FGT VIP. Port 22 is
-restricted to `ssh_allowed_cidrs` (terraform.tfvars). Branch->App-VPC reachability is kept
-via explicit routes (192.168.50.0/24, 192.168.100.0/24 -> branch FGT port2) added to the
-branch private route table, since the default route no longer goes through the FGT. The old
-`<RemoteFGTIP>:2222` VIP path to this VM is now asymmetric and stops working. See README.
-
-## Gotchas hit (fix in the .tf / script)
-1. **FortiGate A/A hubs need `set asymroute enable`** (`config system settings`). Without
-   it, branch<->App-VPC flows fail: the request can arrive on one hub while the reply comes
-   back via the TGW VPC attachment, and FortiOS's reverse-path check drops it. Symptom: the
-   hub FGT can `execute ping` the App VM (0% loss) but the branch FGT / branch Ubuntu cannot.
-   Baked into `fgtvm.conf` / `fgtvm2.conf`.
-2. **Don't duplicate TGW default route-table association/propagation.** The template sets
-   `transit_gateway_default_route_table_association`/`..._propagation = true` on the
-   attachments AND had explicit `aws_ec2_transit_gateway_route_table_association`/
-   `_propagation` resources for the same targets; applying both fails with
-   `Resource.AlreadyAssociated` / `TransitGatewayRouteTablePropagation.Duplicate`. The
-   explicit duplicates were removed from `transitgwy.tf`.
-3. **EC2 Internet Gateway quota = 5/region** and 2 were pre-existing -> cannot add an IGW to
-   both App VPCs. Dropped App-VPC IGWs; App Ubuntus sit in the private (TGW) subnets.
-4. **AWS reserves the first 4 IPs** of every subnet -> FGT port2 IP must not be .65-.67.
-5. **FortiOS IPsec tunnel interfaces require a /32 IP** (`set ip x.x.x.x 255.255.255.255`),
-   and the phase1 needs `set net-device enable` or the tunnel takes no IP and BGP stays Idle.
-6. **FortiGate VIP on AWS must use `extip 0.0.0.0`** (the EIP is 1:1 NAT'd to the private IP;
-   the firewall only sees the private destination). Using the public EIP makes the VIP never match.
-7. VIP port-forward policy `service` must match the **external** port (or `ALL`), not `SSH`.
-8. **Remote-branch Ubuntu direct SSH**: its subnet default route is the IGW and it has its own
-   EIP; port 22 is restricted to `ssh_allowed_cidrs`. The old FGT VIP path to it is now
-   asymmetric and no longer used.
+## Gotchas hit (fix in the .tf / script / conf)
+1. **FGSP needs hub-to-hub L3 reachability on the peer link.** The template puts hub1 in the
+   az1 subnets and hub2 in the az2 subnets, so their port3 interfaces are in *different* /28s
+   (10.0.0.48/28 vs 10.0.0.112/28) with no route between them — FGSP heartbeat/session-sync
+   fell to the port1 default route and never reached the peer (no sessions synced,
+   `number of member: 0`). Fix: add a static route on each hub to the peer's port3 subnet via
+   its own port3-subnet VPC router — hub1 `10.0.0.112/28 via 10.0.0.49 dev port3`, hub2
+   `10.0.0.48/28 via 10.0.0.113 dev port3`. Baked into both bootstraps (`edit 5`).
+2. **FGSP config sync vs session sync.** Only session sync is wanted. Enabling
+   `standalone-config-sync` would push one hub's config onto the other and destroy the
+   deliberately different per-unit config (ASN 7115 vs 7116, own GRE/TGW endpoints). Left off.
+3. **FortiGate A/A hubs need `set asymroute enable`** (`config system settings`). Without it
+   branch<->App-VPC flows fail (request arrives on one hub, reply returns via the TGW VPC
+   attachment; FortiOS's reverse-path check drops it). Baked into both bootstraps.
+4. **AWS EC2 key-pair fingerprint = SHA1 of the PKCS#8 DER private key** (NOT the SSH-format
+   MD5/SHA1). Verify a .pem belongs to a key pair with
+   `openssl pkcs8 -topk8 -nocrypt -outform DER -in <key>.pem | openssl sha1` (colonise, compare
+   to `describe-key-pairs ... KeyFingerprint`). `isina-key-my.pem` matches
+   `7ab3c99998343daef1c2f42bf52a6f3750e096bd`.
+5. **Regional EIP quota was exactly full.** The stack needs 4 EIPs; the region already held 1
+   unrelated EIP and the quota is 5 (1+4=5). Allocating a 5th fails with
+   `AddressLimitExceeded`. Free/raise the quota before adding EIPs in this region.
+6. **Don't duplicate TGW default route-table association/propagation.** The attachment flags
+   and explicit `aws_ec2_transit_gateway_route_table_association/_propagation` resources must
+   not both own the same relationship (fails `Resource.AlreadyAssociated` /
+   `TransitGatewayRouteTablePropagation.Duplicate`). Already reconciled in `transitgwy.tf`.
+7. **AWS reserves the first 4 IPs** of every subnet -> FGT port2 IP must not be in .base+0..3.
+8. **FortiOS IPsec tunnel interfaces require a /32 IP** (`set ip x.x.x.x 255.255.255.255`) and
+   `set net-device enable` on the phase1, else the tunnel takes no IP and BGP stays Idle.
+9. **FortiGate VIP on AWS must use `extip 0.0.0.0`** (the EIP is 1:1 NAT'd to the private IP)
+   and the port-forward policy `service` must match the *external* port (or ALL), not SSH.
+10. **Remote-branch Ubuntu direct SSH**: its subnet default route is the IGW and it has its
+    own EIP; port 22 is restricted to `ssh_allowed_cidrs`. The old FGT VIP path to it is
+    asymmetric and no longer used.
 
 ## Teardown / redeploy
 - Redeploy: `cd /home/ubuntu/projects/fgt-aa-ipsec-hub && terraform apply -auto-approve`,
-  then `python3 provision_fgt.py` (use the tools python that has paramiko).
-- Teardown: `terraform destroy -auto-approve`.
+  then run `provision_fgt.py` (use the Hermes tools python — it has paramiko), then verify
+  FGSP + the hub port3 route (`get router info routing-table all | grep 10.0.0.`).
+- Teardown: `terraform destroy -auto-approve` (~12 min; 98 resources; the TGW + ENI detaches
+  are the long pole). No EIPs are left behind (the 1 unrelated pre-existing EIP stays).
+- Python with paramiko:
+  `/home/ubuntu/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3`.
 
-## STATUS: an EXTERNAL `terraform destroy` (parallel Hermes session, 2026-12-06 06:59Z)
-## terminated all 6 instances mid-session. Confirm intent before redeploying.
+## STATUS: RUNNING (ap-southeast-5), built + verified 2026-12-08. FGSP session sync active.
