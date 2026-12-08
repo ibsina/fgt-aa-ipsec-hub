@@ -94,7 +94,7 @@ case, which by definition carries **no private key**. Passing `key_file_content`
 ```bash
 CA_B64=$(base64 -w0 remote-ca.crt)
 curl -sk -X POST "$BASE/monitor/vpn-certificate/ca/import?vdom=$VDOM" \
-  -H "Authorization: Bearer ***" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d "{\"type\":\"ca\",\"certname\":\"REMOTE-CA\",\"file_content\":\"$CA_B64\"}"
 ```
 
@@ -143,14 +143,17 @@ tunnel down/up`), or wait for the SA lifetime.
 ## Step 4 — Verify
 
 ```bash
+# NOTE: use the Authorization header, not ?access_token= (see Notes & gotchas)
+AUTH=(-H "Authorization: Bearer $TOKEN")
+
 # which cert the phase1 now uses
-curl -sk "$BASE/cmdb/vpn.ipsec/phase1-interface/to-branch?vdom=$VDOM&access_token=$TOKEN"
+curl -sk "${AUTH[@]}" "$BASE/cmdb/vpn.ipsec/phase1-interface/to-branch?vdom=$VDOM"
 
 # local certificates installed on the box (CMDB — the monitor list 404s on 8.0.2)
-curl -sk "$BASE/cmdb/vpn.certificate/local?vdom=$VDOM&access_token=$TOKEN"
+curl -sk "${AUTH[@]}" "$BASE/cmdb/vpn.certificate/local?vdom=$VDOM"
 
 # IPsec tunnel / SA status
-curl -sk "$BASE/monitor/vpn/ipsec?vdom=$VDOM&access_token=$TOKEN"
+curl -sk "${AUTH[@]}" "$BASE/monitor/vpn/ipsec?vdom=$VDOM"
 
 # strongest check: does the stored key match the stored cert?  (CLI)
 #   execute vpn certificate local verify <certname>
@@ -164,7 +167,7 @@ Delete through the **CMDB** table (the monitor DELETE path 404s):
 
 ```bash
 curl -sk -X DELETE "$BASE/cmdb/vpn.certificate/local/vpn-cert-OLD?vdom=$VDOM" \
-  -H "Authorization: Bearer ***"
+  -H "Authorization: Bearer $TOKEN"
 # -> {"mkey":"vpn-cert-OLD","status":"success","http_status":200,...}
 ```
 
@@ -185,6 +188,13 @@ phase1 `PUT` back to the old name.
 
 ## Notes & gotchas
 
+- **Use the `Authorization: Bearer <token>` header, not `?access_token=<token>`.**
+  Measured on 8.0.2 build 251 with an `api-user` token: the query-string form returns
+  **401 on every endpoint** (`monitor/system/status`, `cmdb/system/global`,
+  `cmdb/firewall/address`, `cmdb/vpn.certificate/local` all tested), while the same token
+  in the header returns 200. The Swagger `securityDefinition` still advertises the query
+  param, and the `fortiapi.py` client sends both, which is why the client works — a bare
+  `curl "...?access_token=..."` does not.
 - **Auth header:** with a Bearer token no CSRF header is needed. If you use
   **session login** instead, mutating calls (`POST`/`PUT`/`DELETE`) require
   `-H "X-CSRFTOKEN: <ccsrftoken cookie value>"`.
@@ -213,7 +223,8 @@ phase1 `PUT` back to the old name.
 | Symptom | Cause / fix |
 |---|---|
 | `-396` on import | You sent `type: "local"` **with** `key_file_content`. `local` = cert-only (key already on the box). Use `type: "regular"` for cert+key. |
-| `-328` on import | FortiOS could not match/validate the cert content: cert and key don't correspond, **or** the same certificate is already installed (duplicate), **or** the content was DER-base64 instead of armored-PEM-base64. |
+| `-23` on import | The `certname` already exists on the box. Delete it (`DELETE /cmdb/vpn.certificate/local/<name>`) or pick another name. |
+| `-328` on import | The same certificate **content** is already installed under another name (duplicate), or the cert/key pair can't be validated (mismatched pair, or DER-base64 instead of armored-PEM-base64). |
 | `-324` on import | `file_content` is not a parseable certificate (wrong file, or double-encoded base64). |
 | `-145` | "The imported local certificate is invalid" (e.g. full-armored PEM on older builds, or a cert whose key/CSR it can't associate). |
 | `424` / 500 with no `error` code | A required field is missing — typically `key_file_content` for a cert+key import. |

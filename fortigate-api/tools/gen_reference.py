@@ -42,8 +42,9 @@ def main():
     specs = sys.argv[1:] or SPECS
     print("# FortiOS 8.0 Configuration API — Curated Reference\n")
     print("Generated from the FortiOS 8.0.3 CMDB Swagger specs (firewall / vpn / router).")
-    print("Base URL: `https://<fgt>:<port>/api/v2/cmdb`. Auth: `Authorization: Bearer <api-token>`")
-    print("or `?access_token=<api-token>`; optional `&vdom=<name>` (default `root`).\n")
+    print("Base URL: `https://<fgt>:<port>/api/v2/cmdb`. Auth: `Authorization: Bearer ***")
+    print("(required on 8.0.2 — the `?access_token=<token>` query form returns 401);")
+    print("optional `&vdom=<name>` (default `root`).\n")
     print("| Method | Meaning |")
     print("|---|---|")
     print("| GET (collection) | list all objects |")

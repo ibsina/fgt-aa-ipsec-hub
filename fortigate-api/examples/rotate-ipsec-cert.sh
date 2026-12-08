@@ -69,12 +69,12 @@ curl -sk -X PUT "$BASE/cmdb/vpn.ipsec/phase1-interface/$PHASE1?vdom=$VDOM" \
 
 # --- 4. Verify ---------------------------------------------------------------
 echo "--- phase1 authmethod + certificate ---"
-curl -sk "$BASE/cmdb/vpn.ipsec/phase1-interface/$PHASE1?vdom=$VDOM&access_token=$TOKEN" \
+curl -sk "${AUTH[@]}" "$BASE/cmdb/vpn.ipsec/phase1-interface/$PHASE1?vdom=$VDOM" \
   | python3 -c 'import sys,json;r=json.load(sys.stdin)["results"];print(r["authmethod"], r["certificate"])'
 echo "--- local certificates installed (CMDB; the monitor list 404s on 8.0.2) ---"
-curl -sk "$BASE/cmdb/vpn.certificate/local?vdom=$VDOM&access_token=$TOKEN" | head -c 500; echo
+curl -sk "${AUTH[@]}" "$BASE/cmdb/vpn.certificate/local?vdom=$VDOM" | head -c 500; echo
 echo "--- ipsec tunnel status ---"
-curl -sk "$BASE/monitor/vpn/ipsec" | head -c 500; echo
+curl -sk "${AUTH[@]}" "$BASE/monitor/vpn/ipsec?vdom=$VDOM" | head -c 500; echo
 
 # --- 5. After the new cert is in use, delete the old one ---------------------
 # curl -sk -X DELETE "$BASE/cmdb/vpn.certificate/local/$OLDERT?vdom=$VDOM" "${AUTH[@]}"

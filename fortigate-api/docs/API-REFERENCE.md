@@ -2,7 +2,8 @@
 
 Generated from the FortiOS 8.0.3 CMDB Swagger specs (firewall / vpn / router).
 Base URL: `https://<fgt>:<port>/api/v2/cmdb`. Auth: `Authorization: Bearer <api-token>`
-or `?access_token=<api-token>`; optional `&vdom=<name>` (default `root`).
+(**required** on 8.0.2 — the `?access_token=<token>` query form returns 401);
+optional `&vdom=<name>` (default `root`).
 
 | Method | Meaning |
 |---|---|
