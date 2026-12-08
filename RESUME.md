@@ -104,6 +104,15 @@ phase1 (RFC 6023). Verify after a redeploy: `diagnose vpn ike gateway list` show
 `PQC-KEM (IKE): yes`. QKD (the hybrid-QKD half of the Fortinet doc) is NOT configured - it
 needs an external QKD system (`config vpn qkd`), which this lab lacks.
 
+## TCP-AO (RFC 5925) for branch<->hub BGP - applied + verified
+`provision_fgt.py` creates a `router key-chain "bgp-ao"` (cmac-aes128, key-string
+`Fortinet_BGP_AO_2026!`, accept/send lifetimes) on all 3 FGTs and sets
+`set auth-options "bgp-ao"` on each branch<->hub neighbor. NO `set password` anywhere -> no
+MD5 fallback (FortiOS hides auth-options if MD5 is set). Verified live:
+`diagnose sys tcp-auth-options` shows `alg=2(aes128)` per session on all 3 FGTs, and
+`grep -c 'set password'` = 0. The key-chain key MUST include accept-lifetime/send-lifetime or
+FortiOS discards it.
+
 ## Gotchas hit (fix in the .tf / script / conf)
 1. **FGSP needs hub-to-hub L3 reachability on the peer link.** The template puts hub1 in the
    az1 subnets and hub2 in the az2 subnets, so their port3 interfaces are in *different* /28s

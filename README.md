@@ -233,6 +233,30 @@ Caveats learned here:
   install. If the page doesn't load, re-run user_data:
   `terraform apply -replace=aws_instance.app1ubuntu -replace=aws_instance.app2ubuntu`.
 
+### TCP-AO (RFC 5925) for the branch<->hub BGP sessions
+
+The branch<->hub eBGP sessions use **TCP Authentication Option**, not MD5, and with **no MD5
+fallback**. `provision_fgt.py`:
+- creates a `router key-chain "bgp-ao"` (key-string, `set algorithm cmac-aes128`, accept/send
+  lifetimes) on all three FGTs, pushed before the BGP config;
+- sets `set auth-options "bgp-ao"` on each branch<->hub neighbor.
+
+FortiOS only exposes `auth-options` on a neighbor when NO MD5 `set password` is present, so
+there is no MD5 fallback - a peer that cannot do TCP-AO fails the session rather than
+downgrading. That is why the branch<->hub neighbors must NOT carry `set password`. The
+hub<->TGW sessions are left unauthenticated (TGW Connect does not support TCP-AO).
+
+Only **hmac-sha1** and **cmac-aes128** are supported for BGP TCP-AO; cmac-aes128 is used.
+The key-chain key also requires `accept-lifetime`/`send-lifetime` or FortiOS discards it.
+
+Verify:
+```bash
+diagnose sys tcp-auth-options        # per session: alg=2(aes128) addr=<peer>, keylen>
+show full-configuration router bgp | grep -E 'auth-options|password'  # auth set, no password
+```
+
+Enabling `auth-options` resets the affected BGP sessions once (both ends must match).
+
 ---
 
 ## Prerequisites

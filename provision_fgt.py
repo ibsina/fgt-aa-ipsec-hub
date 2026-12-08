@@ -23,6 +23,9 @@ import paramiko
 DIR = "/home/ubuntu/projects/fgt-aa-ipsec-hub"
 KEY = "/home/ubuntu/projects/fgt-aa-ipsec-hub/isina-key-my.pem"
 PSK = "Fortinet_IPsec_2026!"
+# TCP-AO (RFC 5925) key shared by the branch<->hub BGP sessions. Must match on all
+# three FortiGates; applied via a router key-chain referenced by `set auth-options`.
+BGP_AO_KEY = "Fortinet_BGP_AO_2026!"
 REMOTE_ASN = 65010
 HUB1_ASN = 7115
 HUB2_ASN = 7116
@@ -136,6 +139,8 @@ def hub_config(hub_id, remote_eip, local, peer, asn):
         "config neighbor",
         f'edit "{peer}"',
         f"set remote-as {REMOTE_ASN}",
+        # TCP-AO (RFC 5925) via key-chain. No `set password` => no MD5 fallback.
+        'set auth-options "bgp-ao"',
         "next",
         "end",
         "end",
@@ -225,9 +230,11 @@ def remote_config(hub1_eip, hub2_eip, remote_ip):
         "config neighbor",
         f'edit "{H1_LOCAL}"',
         f"set remote-as {HUB1_ASN}",
+        'set auth-options "bgp-ao"',
         "next",
         f'edit "{H2_LOCAL}"',
         f"set remote-as {HUB2_ASN}",
+        'set auth-options "bgp-ao"',
         "next",
         "end",
         "config redistribute connected",
@@ -414,12 +421,38 @@ def hub_http_vip_config():
     ]
 
 
+def bgp_ao_keychain():
+    """TCP-AO key-chain for the branch<->hub BGP sessions (RFC 5925).
+
+    A neighbor references it with `set auth-options`. FortiOS only exposes
+    auth-options when NO MD5 `password` is set on the neighbor, so there is no
+    MD5 fallback: if the peer cannot do TCP-AO the session simply fails."""
+    return [
+        "config router key-chain",
+        'edit "bgp-ao"',
+        "config key",
+        "edit 1",
+        f'set key-string "{BGP_AO_KEY}"',
+        "set algorithm cmac-aes128",
+        "set accept-lifetime 00:00:00 01 01 2020 2147483646",
+        "set send-lifetime 00:00:00 01 01 2020 2147483646",
+        "next",
+        "end",
+        "next",
+        "end",
+    ]
+
+
 def main():
     o = tf_outputs()
     hub1 = o["FGTPublicIP"]["value"]
     hub2 = o["FGTPublicIP2"]["value"]
     rem = o["RemoteFGTIP"]["value"]
     print(f"hub1={hub1}  hub2={hub2}  remote={rem}")
+
+    push_config(hub1, bgp_ao_keychain(), "HUB FGT1 (TCP-AO key-chain)")
+    push_config(hub2, bgp_ao_keychain(), "HUB FGT2 (TCP-AO key-chain)")
+    push_config(rem, bgp_ao_keychain(), "REMOTE FGT (TCP-AO key-chain)")
 
     push_config(hub1, hub_config(1, rem, H1_LOCAL, H1_PEER, HUB1_ASN), "HUB FGT1")
     push_config(hub1, hub_vip_config(hub1), "HUB FGT1 (VIPs)")
