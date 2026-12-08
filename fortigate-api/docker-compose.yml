@@ -1,0 +1,33 @@
+# FortiGate MCP server — Streamable HTTP on http://<host>:8811/mcp
+#
+#   export FGT_HOST=10.0.0.5 FGT_TOKEN=<api-token>
+#   docker compose up --build -d
+#   docker compose logs -f
+#
+# Point multiple FortiGates at it by mounting a devices file and setting
+# FGT_DEVICES (see mcp/README.md); the `device` argument then selects one.
+services:
+  fortigate-mcp:
+    build:
+      context: .
+      dockerfile: mcp/Dockerfile
+    image: fortigate-mcp:latest
+    container_name: fortigate-mcp
+    restart: unless-stopped
+    ports:
+      # Bind to loopback only; put auth/TLS in front for remote access.
+      - "127.0.0.1:8811:8811"
+    environment:
+      FGT_HOST: "${FGT_HOST:-}"
+      FGT_TOKEN: "${FGT_TOKEN:-}"
+      FGT_USER: "${FGT_USER:-}"
+      FGT_PASS: "${FGT_PASS:-}"
+      FGT_PORT: "${FGT_PORT:-443}"
+      FGT_VDOM: "${FGT_VDOM:-root}"
+      FGT_VERIFY: "${FGT_VERIFY:-0}"
+      # Set to 1 to expose only read/backup tools.
+      FGT_MCP_READ_ONLY: "${FGT_MCP_READ_ONLY:-0}"
+      FGT_DEVICES: "${FGT_DEVICES:-}"
+    # Uncomment to drive multiple named devices from a mounted file:
+    # volumes:
+    #   - ./devices.json:/app/devices.json:ro

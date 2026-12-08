@@ -1,0 +1,7 @@
+# MCP server deps. Either major is supported by fortigate_mcp.py:
+#   * mcp>=1.9,<2  (FastMCP API — proven, works on Python <=3.13)
+#   * mcp>=2       (MCPServer API — required on Python 3.14)
+# The installed environment here has mcp 2.x on Python 3.14, so the server uses
+# the MCPServer API automatically.
+mcp>=1.9
+PyYAML>=6

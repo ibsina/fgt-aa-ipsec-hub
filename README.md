@@ -118,6 +118,42 @@ $PY fgt_cli.py <hub-ip> "diagnose sys session sync"      # create/update>0, udp 
 $PY fgt_cli.py <hub-ip> "diagnose sys session list" | grep -c syn_ses  # synced on the peer
 ```
 
+### Fast BGP / IPsec failover tuning (one hub down)
+
+When a hub dies, the branch must drop that hub's tunnel + BGP session fast, or it
+black-holes traffic until the default BGP hold time (180s) expires. The branch keeps the
+dead hub as `best` until then. Three settings fix it, applied to all three FGTs (hub
+phase1/BGP via `fgtvm*.conf`; the tunnels + branch BGP via `provision_fgt.py`):
+
+```
+config vpn ipsec phase1-interface
+    edit "<to-branch|to-hub1|to-hub2>"
+        set dpd on-demand         # was on-idle: DPD only when idle -> a busy dead peer is missed
+        set dpd-retrycount 2
+        set dpd-retryinterval 2   # peer declared dead in ~4s (2 x 2s)
+    next
+end
+config router bgp
+    set keepalive-timer 3
+    set holdtime-timer 9          # backstop: BGP drops a dead session in <=9s
+end
+```
+
+Measured (Malaysia, branch polled every ~3s, hub1 stopped out-of-band):
+
+| Event                                   | Time     |
+|-----------------------------------------|----------|
+| hub1 stops answering                    | ~07:18:52|
+| BGP session to hub1 -> Idle             | 07:18:56 |
+| `to-hub1` tunnel -> down (DPD)          | 07:18:57 |
+| branch route to App VPCs via hub2; branch->App 0% loss | 07:18:57 |
+
+= **~4-5s** to detect and fail over to the surviving hub. The key change is DPD
+`on-demand`: with `on-idle` a tunnel carrying traffic never probes, so a hard hub death goes
+undetected until the (now 9s) BGP hold expires. DPD fires first (~4s); the BGP hold is the
+fallback. For sub-second detection, enable BFD for BGP (`config router bgp` / `config
+neighbor` / `edit <n>` / `set bfd enable`) — not enabled here.
+
 ---
 
 ## Prerequisites

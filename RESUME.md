@@ -72,6 +72,21 @@ Terraform project that extends Fortinet's `aws/8.0/transitgwyconnect` template:
   live over CLI instead). Benign; a future apply would stop/start the two hubs to write the
   new user_data. The running config already matches.
 
+## Fast-failover tuning (one hub down) — DONE and MEASURED
+Applied to all three FGTs (hubs via `fgtvm*.conf`; tunnels + branch BGP via `provision_fgt.py`):
+- phase1: `set dpd on-demand`, `set dpd-retrycount 2`, `set dpd-retryinterval 2` (was `on-idle`
+  3x20s — a tunnel carrying traffic never probed a dead peer).
+- BGP global: `set keepalive-timer 3`, `set holdtime-timer 9` (was 60/180; per-neighbor
+  hold/connect were the 4294967295 "unlimited" sentinel).
+
+Measured (hub1 EC2 stopped out-of-band, branch polled every ~3s):
+- hub1 stops answering ~07:18:52 -> BGP to hub1 Idle 07:18:56 -> `to-hub1` tunnel down (DPD)
+  07:18:57 -> branch route to App VPCs switched to hub2 and branch->App ping 0% loss.
+- **~4-5s** to detect + fail over. DPD on-demand fires first; the 9s BGP hold is the backstop.
+- Verified the settings persist across a hub stop/start (hub1 restarted, hold still 9s).
+- Optional next step for sub-second: BFD for BGP (`config router bgp`/`config neighbor`/
+  `set bfd enable`). Not enabled.
+
 ## Gotchas hit (fix in the .tf / script / conf)
 1. **FGSP needs hub-to-hub L3 reachability on the peer link.** The template puts hub1 in the
    az1 subnets and hub2 in the az2 subnets, so their port3 interfaces are in *different* /28s

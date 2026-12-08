@@ -1,0 +1,58 @@
+# Example declarative FortiGate config for fgt_apply.py
+# Every object is applied idempotently (create / update / leave alone).
+# Paths are relative to /api/v2/cmdb. `key` defaults to `name`.
+vdom: root
+
+objects:
+  # --- Address objects ---------------------------------------------------
+  - path: firewall/address
+    items:
+      - name: web-server
+        subnet: 10.0.0.10/32
+        comment: "managed: example web server"
+      - name: db-server
+        subnet: 10.0.0.20/32
+        comment: "managed: example db server"
+
+  # --- Address groups ----------------------------------------------------
+  - path: firewall/addrgrp
+    items:
+      - name: web-servers
+        comment: "managed: web tier"
+        member:
+          - name: web-server
+
+  # --- Custom service ----------------------------------------------------
+  - path: firewall.service/custom
+    items:
+      - name: TCP-8443
+        comment: "managed: app port"
+        protocol: TCP/UDP/SCTP
+        tcp-portrange: 8443
+
+  # --- Firewall policy (numeric key) ------------------------------------
+  - path: firewall/policy
+    key: policyid
+    items:
+      - policyid: 100
+        name: allow-web-inbound
+        status: enable
+        srcintf: [{name: port1}]
+        dstintf: [{name: port2}]
+        srcaddr: [{name: all}]
+        dstaddr: [{name: web-server}]
+        service: [{name: HTTPS}]
+        schedule: always
+        action: accept
+        logtraffic: all
+        nat: enable
+
+  # --- Static route ------------------------------------------------------
+  - path: router/static
+    key: seq-num
+    items:
+      - seq-num: 10
+        dst: 192.168.99.0/24
+        gateway: 10.0.0.1
+        device: port1
+        comment: "managed: route to lab net"

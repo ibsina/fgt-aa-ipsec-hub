@@ -1,0 +1,6 @@
+{
+  "_comment": "Copy to devices.json and fill in a REST API token per FortiGate (create with tools/fgt_api_user.py). Keys must match provision_fgt_api.py targets: hub1, hub2, remote.",
+  "hub1":   {"host": "43.217.1.184",  "token": "PASTE_TOKEN_HUB1"},
+  "hub2":   {"host": "43.217.51.253", "token": "PASTE_TOKEN_HUB2"},
+  "remote": {"host": "43.217.52.73",  "token": "PASTE_TOKEN_REMOTE"}
+}
