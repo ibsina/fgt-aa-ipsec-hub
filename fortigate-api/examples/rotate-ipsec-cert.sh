@@ -48,16 +48,27 @@ openssl x509 -req -in vpn.csr -signkey vpn.key -out vpn.crt -days 365 -sha256 \
 CERT_B64=$(base64 -w0 vpn.crt)
 KEY_B64=$(base64 -w0 vpn.key)
 
-# --- 2. Import the certificate + private key (monitor API, base64) -----------
-# type "regular" = GUI "Certificate" (cert file + key file). NOT "local":
-# "local" is the cert-only case (key already on the box) and returns -396
-# when you also send a key. Both blobs are base64 of the FULL armored PEM.
-curl -sk -X POST "$BASE/monitor/vpn-certificate/local/import?vdom=$VDOM" \
-  "${AUTH[@]}" "${JSON[@]}" \
-  -d "{\"type\":\"regular\",\"certname\":\"$NEWCERT\",\"scope\":\"vdom\",
-       \"file_content\":\"$CERT_B64\",
-       \"key_file_content\":\"$KEY_B64\",
-       \"password\":\"\"}"
+# --- 2. Install the certificate + private key --------------------------------
+# Method A (simplest): CMDB POST with plain PEM. `private-key` is mandatory
+# (omit it -> -145 "The field private-key is empty!"); `range` is optional. The
+# cert appears in the phase1 datasource immediately.
+python3 - "$NEWCERT" <<'PY' | curl -sk -X POST "$BASE/cmdb/vpn.certificate/local?vdom=$VDOM" \
+  "${AUTH[@]}" "${JSON[@]}" -d @-
+import json, sys
+print(json.dumps({"name": sys.argv[1], "range": "vdom",
+                  "certificate": open("vpn.crt").read(),
+                  "private-key": open("vpn.key").read()}))
+PY
+
+# Method B (Fortinet's documented file-upload path): monitor import, base64 of the
+# FULL armored PEM for both files. type "regular" = GUI "Certificate" (cert file +
+# key file); NOT "local" — that is cert-only and returns -396 if you send a key.
+# curl -sk -X POST "$BASE/monitor/vpn-certificate/local/import?vdom=$VDOM" \
+#   "${AUTH[@]}" "${JSON[@]}" \
+#   -d "{\"type\":\"regular\",\"certname\":\"$NEWCERT\",\"scope\":\"vdom\",
+#        \"file_content\":\"$CERT_B64\",
+#        \"key_file_content\":\"$KEY_B64\",
+#        \"password\":\"\"}"
 
 # --- 2b. (optional) Import the peer's CA so its cert can be verified ---------
 # CA_B64=$(base64 -w0 remote-ca.crt)

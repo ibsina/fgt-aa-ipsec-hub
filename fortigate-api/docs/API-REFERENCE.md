@@ -1,8 +1,8 @@
 # FortiOS 8.0 Configuration API — Curated Reference
 
-Generated from the FortiOS 8.0.3 CMDB Swagger specs (firewall / vpn / router).
-Base URL: `https://<fgt>:<port>/api/v2/cmdb`. Auth: `Authorization: Bearer <api-token>`
-(**required** on 8.0.2 — the `?access_token=<token>` query form returns 401);
+Generated from the FortiOS 8.0.3 CMDB Swagger specs (firewall / vpn / certificate / router).
+Base URL: `https://<fgt>:<port>/api/v2/cmdb`. Auth: `Authorization: Bearer ***
+(required on 8.0.2 — the `?access_token=<token>` query form returns 401);
 optional `&vdom=<name>` (default `root`).
 
 | Method | Meaning |
@@ -14,7 +14,7 @@ optional `&vdom=<name>` (default `root`).
 | DELETE (item) | delete one object |
 
 
-## Spec: `web-5cfc31022889fb88-FortiOS-8.0-FortiOS-8.0.3-Configuration-API-firewall.json`
+## Spec: `FortiOS 8.0 FortiOS 8.0.3 Configuration API firewall.json`
 
 ### `/firewall.ipmacbinding/setting`
 Methods: GET,PUT
@@ -466,7 +466,7 @@ Summary: Create object(s) in this table.
 Body fields (5): `name`, `uuid`, `color`, `comments`, `member`
 
 
-## Spec: `web-726fe6ee481767cd-FortiOS-8.0-FortiOS-8.0.3-Configuration-API-vpn.json`
+## Spec: `FortiOS 8.0 FortiOS 8.0.3 Configuration API vpn.json`
 
 ### `/vpn.certificate/ca`
 Methods: GET,POST
@@ -589,7 +589,27 @@ Summary: Create object(s) in this table.
 Body fields (7): `name`, `server`, `port`, `id`, `peer`, `certificate`, `comment`
 
 
-## Spec: `web-bcfd78a3e2748179-FortiOS-8.0-FortiOS-8.0.3-Configuration-API-router.json`
+## Spec: `FortiOS 8.0 FortiOS 8.0.3 Configuration API certificate.json`
+
+### `/certificate/ca`
+Methods: GET
+
+### `/certificate/crl`
+Methods: GET
+
+### `/certificate/hsm-local`
+Methods: GET,POST
+Summary: Create object(s) in this table.
+Body fields (16): `name`, `comments`, `vendor`, `api-version`, `certificate`, `range`, `source`, `gch-url`, `gch-project`, `gch-location`, `gch-keyring`, `gch-cryptokey`, `gch-cryptokey-version`, `gch-cloud-service-name`, `gch-cryptokey-algorithm`, `details`
+
+### `/certificate/local`
+Methods: GET
+
+### `/certificate/remote`
+Methods: GET
+
+
+## Spec: `FortiOS 8.0 FortiOS 8.0.3 Configuration API router.json`
 
 ### `/router/access-list`
 Methods: GET,POST

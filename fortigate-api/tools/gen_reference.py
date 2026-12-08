@@ -12,11 +12,21 @@ import json
 import sys
 from pathlib import Path
 
+# Local copies of the FortiOS 8.0.3 CMDB Swagger specs, kept in this directory
+# (untracked — they are inputs, not deliverables). Override on the command line.
 SPECS = [
-    "/home/ubuntu/.hermes/attachments/web-5cfc31022889fb88-FortiOS-8.0-FortiOS-8.0.3-Configuration-API-firewall.json",
-    "/home/ubuntu/.hermes/attachments/web-726fe6ee481767cd-FortiOS-8.0-FortiOS-8.0.3-Configuration-API-vpn.json",
-    "/home/ubuntu/.hermes/attachments/web-bcfd78a3e2748179-FortiOS-8.0-FortiOS-8.0.3-Configuration-API-router.json",
+    "FortiOS 8.0 FortiOS 8.0.3 Configuration API firewall.json",
+    "FortiOS 8.0 FortiOS 8.0.3 Configuration API vpn.json",
+    "FortiOS 8.0 FortiOS 8.0.3 Configuration API certificate.json",
+    "FortiOS 8.0 FortiOS 8.0.3 Configuration API router.json",
 ]
+
+
+def resolve_spec(p):
+    """Spec paths in SPECS are relative to this repo's fortigate-api/ dir, so the
+    generator works regardless of the current working directory."""
+    path = Path(p)
+    return path if path.is_absolute() else Path(__file__).resolve().parent.parent / p
 
 
 def body_fields(op):
@@ -41,7 +51,8 @@ def primary_key(path):
 def main():
     specs = sys.argv[1:] or SPECS
     print("# FortiOS 8.0 Configuration API — Curated Reference\n")
-    print("Generated from the FortiOS 8.0.3 CMDB Swagger specs (firewall / vpn / router).")
+    names = " / ".join(resolve_spec(s).stem.split("API ")[-1] for s in specs)
+    print(f"Generated from the FortiOS 8.0.3 CMDB Swagger specs ({names}).")
     print("Base URL: `https://<fgt>:<port>/api/v2/cmdb`. Auth: `Authorization: Bearer ***")
     print("(required on 8.0.2 — the `?access_token=<token>` query form returns 401);")
     print("optional `&vdom=<name>` (default `root`).\n")
@@ -54,7 +65,7 @@ def main():
     print("| DELETE (item) | delete one object |\n")
 
     for spec_path in specs:
-        data = json.loads(Path(spec_path).read_text())
+        data = json.loads(resolve_spec(spec_path).read_text())
         name = Path(spec_path).name
         title = data.get("info", {}).get("title", "FortiOS CMDB")
         print(f"\n## Spec: `{name}`\n")

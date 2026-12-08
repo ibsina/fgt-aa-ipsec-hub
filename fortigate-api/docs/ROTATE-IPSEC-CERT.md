@@ -18,10 +18,12 @@ Runnable script: [`examples/rotate-ipsec-cert.sh`](../examples/rotate-ipsec-cert
 | **REST API token** | From a `config system api-user` (see main README). |
 | **Admin port** | e.g. `8443`. |
 
-> **Key point:** certificates are **not** installed through the CMDB API —
-> `/api/v2/cmdb/certificate/local` is **GET-only**. They are imported through the
-> **monitor** API (`/api/v2/monitor/vpn-certificate/...`) with the file
-> **base64-encoded**. The IPsec phase1 then references the cert by name.
+> **Key point:** a cert+key can be installed either way — a **CMDB `POST`
+> `/api/v2/cmdb/vpn.certificate/local`** with plain PEM strings (simplest), or the
+> **monitor** API `/api/v2/monitor/vpn-certificate/local/import` with the files
+> **base64-encoded**. (The `certificate.*` namespace, `/api/v2/cmdb/certificate/local`, is
+> GET-only — that is a different table from `vpn.certificate.local`.) Either way the IPsec
+> phase1 references the cert by name, and the cert must be a **leaf** to be selectable.
 
 ---
 
@@ -73,18 +75,46 @@ openssl x509 -in vpn.crt -noout -text | grep -A2 'Basic Constraints'   # must re
 
 ---
 
-## Step 2 — Import the local certificate + key
+## Step 2 — Install the certificate + key
+
+Two working routes. **Method A is simpler** (plain PEM in a JSON body, no base64, no `type`
+enum) and is the one to try first.
+
+### Method A — CMDB POST (verified on FortiOS 8.0.2 build 251)
 
 ```bash
 FGT="10.0.0.5:8443"; TOKEN="PASTE_API_TOKEN"; VDOM="root"
 BASE="https://$FGT/api/v2"
 
+python3 - <<'PY' | curl -sk -X POST "$BASE/cmdb/vpn.certificate/local?vdom=$VDOM" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @-
+import json
+print(json.dumps({"name": "vpn-cert-2026", "range": "vdom",
+                  "certificate": open("vpn.crt").read(),
+                  "private-key": open("vpn.key").read()}))
+PY
+# -> {"status":"success","http_status":200,...}
+```
+
+- `private-key` is **mandatory** — omit it and you get `-145` with
+  `The field private-key is empty!` / `Attribute 'private-key' MUST be set.` (the whole cert
+  is then rejected, so nothing is created).
+- `range` is optional (`vdom` / `global`); an **unencrypted** key in `private-key` is fine, and
+  setting `password` does not break the create.
+- `-56` ("Certificate and CSR cannot both be empty") here means the cert **content** is already
+  installed under another name — the same duplicate rule as the monitor import's `-328`. Delete
+  the old entry first, or install under the same name with a `PUT`.
+- The cert lands in the phase1 datasource straight away (verified with `set certificate ?`).
+
+### Method B — monitor import (Fortinet's documented file-upload path)
+
+```bash
 # base64 of the FULL PEM text (armored) for BOTH files
 CERT_B64=$(base64 -w0 vpn.crt)
 KEY_B64=$(base64 -w0 vpn.key)
 
 curl -sk -X POST "$BASE/monitor/vpn-certificate/local/import?vdom=$VDOM" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ***" -H "Content-Type: application/json" \
   -d "{\"type\":\"regular\",\"certname\":\"vpn-cert-2026\",\"scope\":\"vdom\",
        \"file_content\":\"$CERT_B64\",
        \"key_file_content\":\"$KEY_B64\",
@@ -263,10 +293,11 @@ phase1 `PUT` back to the old name.
 - **TLS:** `-sk` disables verification for the self-signed admin GUI; never skip
   verification for production integration.
 - **VDOM:** every call carries `?vdom=<name>` (`root` by default).
-- **The CMDB cert table is read-only for *content*:** `POST /api/v2/cmdb/vpn.certificate/local`
-  cannot install a certificate (there is no `certificate` field — the CLI exposes only
-  `private-key`). Installation only happens through the monitor import endpoints or
-  `execute vpn certificate local import scp|tftp <file> cer|p12`.
+- **`POST /api/v2/cmdb/vpn.certificate/local` DOES install a cert+key** (verified) — send
+  `certificate` and `private-key` as plain PEM. The FortiOS *CLI* cannot do this
+  (`config vpn certificate local` exposes only `private-key`, and pasting into it fails), which
+  is why the CLI route needs `execute vpn certificate local import scp|tftp`; the API has no
+  such limitation. The GET-only table is `certificate/local`, not `vpn.certificate/local`.
 
 ---
 
@@ -277,6 +308,9 @@ phase1 `PUT` back to the old name.
 | `error: -1` / HTTP 500 on the phase1 `PUT`, `revision_changed: false` | A datasource check failed. The CLI names it: `entry not found in datasource`. Either `certificate` isn't an installed **leaf** cert (CA:TRUE / no keyUsage — rebuild per Step 1), or `peer` isn't a `config user peer` object name. |
 | `entry not found in datasource` on `set certificate <name>` | The cert exists but is not selectable: it's a CA certificate (`basicConstraints CA:TRUE`) or lacks `keyUsage`. `openssl req -x509` on OpenSSL 3.x produces exactly that. |
 | Import returns 200 but the cert never appears anywhere | Same cause — the import itself doesn't validate the leaf/CA distinction, only the datasource does. |
+| CMDB POST: `-145`, `The field private-key is empty!` | `private-key` is mandatory — send the PEM private key alongside `certificate`. |
+| CMDB POST: `-56`, `Certificate and CSR cannot both be empty` | The same certificate content is already installed under another name (duplicate) — same rule as the monitor import's `-328`. Delete the old entry or update it in place. |
+| CMDB POST: `-23` | `name` already exists on the box. |
 | `-396` on import | You sent `type: "local"` **with** `key_file_content`. `local` = cert-only (key already on the box). Use `type: "regular"` for cert+key. |
 | `-23` on import | The `certname` already exists on the box. Delete it (`DELETE /cmdb/vpn.certificate/local/<name>`) or pick another name. |
 | `-328` on import | The same certificate **content** is already installed under another name (duplicate), or the cert/key pair can't be validated (mismatched pair, or DER-base64 instead of armored-PEM-base64). |

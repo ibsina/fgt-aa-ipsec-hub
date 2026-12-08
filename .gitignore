@@ -28,3 +28,13 @@ __pycache__/
 
 # X.509 lab CA + per-FGT certs (private keys)
 certs/
+
+# Uploaded FortiOS Swagger specs (multi-MB inputs; the generated
+# docs/API-REFERENCE.md is what gets committed) and any credential files
+# that get swept in with them.
+FortiOS*.json
+FORTINET_*.json
+client_secret_*.json
+lacework-*.json
+tool-server-export.json
+
