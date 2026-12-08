@@ -141,4 +141,10 @@ Measured (hub1 EC2 stopped out-of-band, branch polled every ~3s):
 - Python with paramiko:
   `/home/ubuntu/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3`.
 
-## STATUS: RUNNING (ap-southeast-5), built + verified 2026-12-08. FGSP session sync active.
+## STATUS: TORN DOWN 2026-12-08 (destroy-20261208-0818.log) - 98 resources destroyed.
+## Region ap-southeast-5 verified clean: 0 EIPs, only the default VPC, TGW deleted, all
+## instances terminated, no orphan EBS volumes, state empty. Redeploy tomorrow with the
+## START steps above (terraform apply -> provision_fgt.py; fresh EIPs each time).
+## Orphaned IAM roles from past applies (cost nothing): fgthaiamrole{fym,iow,jdx,wuz,zax}
+## + matching fgtiamhaprofile* profiles - delete only if you are sure they are all this
+## project's.
