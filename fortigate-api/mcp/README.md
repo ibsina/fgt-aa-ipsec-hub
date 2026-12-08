@@ -39,9 +39,34 @@ the bundled client:
 python3 tests/test_mcp_client.py                      # initialize -> tools/list -> call
 ```
 
-Multiple FortiGates: create `devices.json` (see `../devices.example.json`), then
-uncomment the volume in `docker-compose.yml` and set `FGT_DEVICES=/app/devices.json`.
-Tools then accept `device="hub1" | "hub2" | "remote"`.
+`devices.json` (mounted by compose) selects which FortiGate each call targets via
+the `device` argument — see the section above.
+
+## Add to Hermes as an MCP connection
+
+```bash
+hermes mcp add fortigate --url http://127.0.0.1:8811/mcp   # prompts: no auth, enable all tools
+hermes mcp list          # fortigate ... ✓ enabled
+hermes mcp test fortigate
+```
+
+The tools appear as `mcp_fortigate_*` (e.g. `mcp_fortigate_fgt_list`). Load them
+with `/reload-mcp` or start a new Hermes session. Any MCP host works the same way
+(Claude Desktop, Cursor, …) — point it at the same URL.
+
+## Multiple FortiGates (`device` argument)
+
+The compose file mounts `../devices.json` and sets `FGT_DEVICES=/app/devices.json`.
+Every tool then accepts `device="hub1" | "hub2" | "remote"`. The lab's
+`devices.json` holds the three live FortiGates (host, port 8443, API token).
+
+Tokens are minted on FortiOS 8.0 with:
+```bash
+python3 tools/fgt_gen_token.py <fgt-ip> --ssh-user api-admin \
+    --ssh-key /home/ubuntu/projects/fgt-aa-ipsec-hub/isina-key-my.pem \
+    --admin-pass '<api-admin-password>' --api-user hermes-api \
+    --trust <this-host-ip>/32 --port 8443
+```
 
 ### Read-only mode
 

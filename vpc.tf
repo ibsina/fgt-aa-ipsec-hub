@@ -120,12 +120,12 @@ resource "aws_vpc" "customer2-vpc" {
   }
 }
 
-resource "aws_subnet" "cs2privatesubnetaz1" {
+resource "aws_subnet" "cs2privatesubnetaz2" {
   vpc_id            = aws_vpc.customer2-vpc.id
-  cidr_block        = var.cs2privatecidraz1
-  availability_zone = var.az1
+  cidr_block        = var.cs2privatecidraz2
+  availability_zone = var.az2
   tags = {
-    Name = "app2 private subnet az1"
+    Name = "app2 private subnet az2"
   }
 }
 

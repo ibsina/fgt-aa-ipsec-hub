@@ -110,9 +110,9 @@ resource "aws_instance" "app1ubuntu" {
 resource "aws_instance" "app2ubuntu" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.ubuntu_size
-  availability_zone      = var.az1
+  availability_zone      = var.az2
   key_name               = var.keyname
-  subnet_id              = aws_subnet.cs2privatesubnetaz1.id
+  subnet_id              = aws_subnet.cs2privatesubnetaz2.id
   private_ip             = var.app2ubuntupriip[0]
   vpc_security_group_ids = [aws_security_group.ubuntu2_sg.id]
 

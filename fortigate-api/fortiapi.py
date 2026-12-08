@@ -67,9 +67,11 @@ class FortiGate:
             self._ctx.check_hostname = False
             self._ctx.verify_mode = ssl.CERT_NONE
         # Cookie jar only needed for session auth.
+        self._jar = CookieJar()
+        self._csrf = None
         self._opener = urllib.request.build_opener(
             urllib.request.HTTPSHandler(context=self._ctx),
-            urllib.request.HTTPCookieProcessor(CookieJar()),
+            urllib.request.HTTPCookieProcessor(self._jar),
         )
 
     # ---- low level ------------------------------------------------------
@@ -90,6 +92,9 @@ class FortiGate:
         headers = {"Accept": "application/json"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
+        elif self._csrf and method in ("POST", "PUT", "DELETE"):
+            # Session auth: FortiOS requires the CSRF token on mutating requests.
+            headers["X-CSRFTOKEN"] = self._csrf
         body = None
         if data is not None:
             if isinstance(data, (dict, list)):
@@ -111,14 +116,28 @@ class FortiGate:
 
     # ---- auth -----------------------------------------------------------
     def login(self):
-        """Establish a session cookie (only needed for username/password auth)."""
+        """Establish a session (only needed for username/password auth).
+
+        FortiOS 7.6.3+/8.0 removed the /logincheck session cookie; session login is
+        now POST /api/v2/authentication with a JSON body plus Origin/Referer headers.
+        The CSRF cookie returned is replayed as the X-CSRFTOKEN header on writes.
+        """
         if self.token or not self.username:
             return self
-        body = urllib.parse.urlencode({"username": self.username,
-                                       "secretkey": self.password or ""}).encode()
-        req = urllib.request.Request(self.base + "/logincheck", data=body, method="POST")
-        with self._opener.open(req, timeout=self.timeout):
-            pass
+        body = json.dumps({"username": self.username,
+                           "password": self.password or ""}).encode()
+        req = urllib.request.Request(
+            self.base + "/api/v2/authentication", data=body, method="POST",
+            headers={"Content-Type": "application/json", "Accept": "application/json",
+                     "Origin": self.base, "Referer": self.base + "/login"})
+        with self._opener.open(req, timeout=self.timeout) as resp:
+            status = resp.status
+            data = json.loads(resp.read() or b"{}")
+        if data.get("status_message") != "LOGIN_SUCCESS" and data.get("status") != 6:
+            raise FortiAPIError(status, json.dumps(data), self.base + "/api/v2/authentication")
+        for c in self._jar:
+            if c.name.startswith("ccsrf"):
+                self._csrf = c.value
         return self
 
     def ping(self):

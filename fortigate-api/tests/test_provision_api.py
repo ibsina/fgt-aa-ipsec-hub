@@ -38,9 +38,9 @@ def run():
     assert pol["srcintf"] == [{"name": "to-branch"}], pol
     checks.append(f"hub doc created {s['created']} objects")
 
-    # BGP singleton
-    _, _ = fgt._request("PUT", "router/bgp", data=P.hub_bgp(P.H1_PEER))
-    checks.append("hub router/bgp singleton pushed")
+    # BGP: top-level timers + the branch neighbor via nested endpoints
+    P.apply_bgp(fgt, P.hub_bgp(P.H1_PEER), dry_run=False)
+    checks.append("hub BGP applied (top fields + neighbor nested)")
 
     # idempotent re-apply
     s2 = fgt_apply.apply_doc(fgt, doc)
@@ -56,8 +56,9 @@ def run():
     assert h1["remote-gw"] == "1.2.3.4" and h2["remote-gw"] == "5.6.7.8", (h1, h2)
     checks.append(f"remote doc created {rs['created']} objects")
     bgp = P.remote_bgp("172.16.0.5")
-    assert bgp["as"] == P.REMOTE_ASN and len(bgp["neighbor"]) == 2, bgp
-    checks.append("remote BGP has 2 neighbors + redistribute connected")
+    assert bgp["top"]["as"] == P.REMOTE_ASN and len(bgp["neighbors"]) == 2, bgp
+    assert bgp["redistribute"] == [{"name": "connected", "status": "enable"}], bgp
+    checks.append("remote BGP: AS + 2 neighbors + redistribute connected")
 
     # --- VIP docs ---------------------------------------------------------
     vs = fgt_apply.apply_doc(fgt, P.hub_vip_doc())

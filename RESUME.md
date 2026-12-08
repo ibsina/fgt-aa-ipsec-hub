@@ -30,6 +30,7 @@ Terraform project that extends Fortinet's `aws/8.0/transitgwyconnect` template:
 | Branch FGT port1 (public, EIP) | 43.217.52.73 (172.16.0.5) |
 | App VPC1 Ubuntu | 192.168.50.200 (behind FGTs) |
 | App VPC2 Ubuntu | 192.168.100.200 (behind FGTs) |
+| App VPC2 subnet / Ubuntu / TGW att | in az2 = ap-southeast-5c (same AZ as FGT2 hub); App VPC1 stays in az1 |
 | Branch Ubuntu | 172.16.0.100 (behind branch FGT; own EIP 43.217.22.95) |
 | IPsec tunnels | hub1 169.254.1.1 <-> 169.254.1.2 branch; hub2 169.254.1.5 <-> 169.254.1.6 branch |
 | Hub port3 (FGSP sync) | hub1 10.0.0.54 (10.0.0.48/28), hub2 10.0.0.118 (10.0.0.112/28) |

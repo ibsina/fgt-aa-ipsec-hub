@@ -27,10 +27,10 @@ services:
       FGT_VERIFY: "${FGT_VERIFY:-0}"
       # Set to 1 to expose only read/backup tools.
       FGT_MCP_READ_ONLY: "${FGT_MCP_READ_ONLY:-0}"
-      FGT_DEVICES: "${FGT_DEVICES:-}"
-    # Uncomment to drive multiple named devices from a mounted file:
-    # volumes:
-    #   - ./devices.json:/app/devices.json:ro
+      FGT_DEVICES: "${FGT_DEVICES:-/app/devices.json}"
+    volumes:
+      # Multi-device map (hub1/hub2/remote). The `device` tool arg selects one.
+      - ./devices.json:/app/devices.json:ro
 
   # Self-contained demo target: a mock FortiOS CMDB API. Enable with the "demo"
   # profile and point the MCP at it:

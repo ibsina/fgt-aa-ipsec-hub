@@ -52,7 +52,7 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "tgw-att-vpc-vpc1" {
 # VPC attachment - CS2 VPC
 resource "aws_ec2_transit_gateway_vpc_attachment" "tgw-att-vpc-vpc2" {
   appliance_mode_support                          = "enable"
-  subnet_ids                                      = [aws_subnet.cs2privatesubnetaz1.id]
+  subnet_ids                                      = [aws_subnet.cs2privatesubnetaz2.id]
   transit_gateway_id                              = aws_ec2_transit_gateway.terraform-tgwy.id
   vpc_id                                          = aws_vpc.customer2-vpc.id
   transit_gateway_default_route_table_association = false

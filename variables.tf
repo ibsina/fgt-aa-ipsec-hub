@@ -96,7 +96,7 @@ variable "cs2vpccidr" {
   default = "192.168.100.0/24"
 }
 
-variable "cs2privatecidraz1" {
+variable "cs2privatecidraz2" {
   default = "192.168.100.128/25"
 }
 

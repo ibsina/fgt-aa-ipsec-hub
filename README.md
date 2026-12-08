@@ -57,6 +57,9 @@ Key addresses / identifiers:
 | FortiGate admin          | user `admin`, SSH key auth (EC2 key pair)          |
 | Admin GUI port           | 8443 (HTTPS)                                        |
 
+App VPC2 (192.168.100.0/24) - its subnet, Ubuntu VM and TGW VPC attachment - sits in `az2`
+(ap-southeast-5c), the same AZ as the FGT2 hub; App VPC1 stays in `az1` (FGT1's AZ).
+
 FortiGate AMI: FGTVM-8.0.2, PAYG, x86_64, `t3.small` (2 vCPU / 2 GB — enough for
 this lab, though Fortinet recommends >=4 GB; it is a supported type for 8.0 and 3 vCPU
 NICs cover the hubs' port1/2/3). Test VMs are `t3.micro` Ubuntu 22.04. The EC2 key pair

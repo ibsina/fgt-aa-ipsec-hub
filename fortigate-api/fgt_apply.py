@@ -56,10 +56,36 @@ def load(path):
     return json.loads(text)
 
 
+_IGNORE = ("q_origin_key", "q_type", "uuid", "psksecret")
+
+
+def _clean(v):
+    """Normalize a live/desired value for comparison:
+    - drop FortiOS-injected metadata (q_origin_key, q_type, uuid);
+    - drop psksecret, which the device returns masked as 'ENC XXXX' and can never
+      be read back, so comparing it would flag phase1 as changed on every run;
+    - stringify numbers (FortiOS returns e.g. dpd-retryinterval as "2", not 2)."""
+    if isinstance(v, dict):
+        return {k: _clean(x) for k, x in v.items() if k not in _IGNORE}
+    if isinstance(v, list):
+        return [_clean(x) for x in v]
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return str(v)
+    return v
+
+
 def subset_changed(existing, desired):
-    """True if any desired key differs from the live object."""
+    """True if any desired key/field differs from the live object (after stripping
+    device metadata and normalizing nested lists/dicts)."""
+    if not isinstance(existing, dict):
+        return True
+    cur = _clean(existing)
     for k, v in desired.items():
-        if existing.get(k) != v:
+        if k in _IGNORE:
+            continue
+        if _clean(cur.get(k)) != _clean(v):
             return True
     return False
 

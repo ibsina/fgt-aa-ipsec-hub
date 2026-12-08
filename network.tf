@@ -128,8 +128,8 @@ resource "aws_route" "cs2externalroute" {
   transit_gateway_id     = aws_ec2_transit_gateway.terraform-tgwy.id
 }
 
-resource "aws_route_table_association" "cs2externalassociateaz1" {
-  subnet_id      = aws_subnet.cs2privatesubnetaz1.id
+resource "aws_route_table_association" "cs2externalassociateaz2" {
+  subnet_id      = aws_subnet.cs2privatesubnetaz2.id
   route_table_id = aws_route_table.cs2privatert2.id
 }
 

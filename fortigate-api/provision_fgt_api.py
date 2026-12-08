@@ -89,8 +89,11 @@ def hub_doc(remote_eip, local, peer):
 
 
 def hub_bgp(peer):
-    return {"keepalive-timer": 3, "holdtime-timer": 9,
-            "neighbor": [{"ip": peer, "remote-as": REMOTE_ASN}]}
+    # Top-level scalar fields only; the neighbor goes via the nested endpoint so
+    # we don't replace the whole neighbor table (which also holds the TGW peer).
+    return {"top": {"keepalive-timer": 3, "holdtime-timer": 9},
+            "neighbors": [{"ip": peer, "remote-as": REMOTE_ASN}],
+            "redistribute": []}
 
 
 def hub_vip_doc():
@@ -146,9 +149,10 @@ def remote_doc(hub1_eip, hub2_eip, remote_ip):
 
 
 def remote_bgp(remote_ip):
-    return {"as": REMOTE_ASN, "router-id": remote_ip, "keepalive-timer": 3, "holdtime-timer": 9,
-            "neighbor": [{"ip": H1_LOCAL, "remote-as": HUB1_ASN},
-                         {"ip": H2_LOCAL, "remote-as": HUB2_ASN}],
+    return {"top": {"as": REMOTE_ASN, "router-id": remote_ip,
+                    "keepalive-timer": 3, "holdtime-timer": 9},
+            "neighbors": [{"ip": H1_LOCAL, "remote-as": HUB1_ASN},
+                          {"ip": H2_LOCAL, "remote-as": HUB2_ASN}],
             "redistribute": [{"name": "connected", "status": "enable"}]}
 
 
@@ -167,12 +171,49 @@ def remote_vip_doc():
 
 
 def set_singleton(fgt, path, obj, dry_run):
-    """Update a non-table object (e.g. router/bgp) via PUT."""
+    """Update a non-table object's scalar fields (e.g. router/bgp) via PUT, only if
+    they differ. FortiOS PUT is a partial update, so unspecified fields are kept."""
+    try:
+        live = fgt.get(path)
+    except FortiAPIError:
+        live = None
+    if live is not None and not fgt_apply.subset_changed(live, obj):
+        print(f"  = {path} unchanged")
+        return
     print(f"  ~ set {path}")
     if not dry_run:
-        _, data = fgt._request("PUT", path, data=obj)
-        return data
-    return {"status": "dry-run"}
+        fgt._request("PUT", path, data=obj)
+
+
+def set_nested_item(fgt, table, key, item, dry_run):
+    """Idempotently set ONE item in a nested table via its item endpoint, e.g.
+    PUT /api/v2/cmdb/router/bgp/neighbor/<ip>. Using the item endpoint preserves
+    sibling entries (like the TGW BGP peer) instead of replacing the whole table."""
+    try:
+        live = fgt.get(table, name=key)
+    except FortiAPIError:
+        live = None
+    if live is not None and not fgt_apply.subset_changed(live, item):
+        print(f"  = {table}/{key} unchanged")
+        return
+    if live is None:
+        print(f"  + create {table}/{key}")
+        if not dry_run:
+            fgt.create(table, item)
+    else:
+        print(f"  ~ update {table}/{key}")
+        if not dry_run:
+            fgt.update(table, key, item)
+
+
+def apply_bgp(fgt, spec, dry_run):
+    """Apply a BGP spec {top, neighbors, redistribute} without clobbering peers."""
+    if spec.get("top"):
+        set_singleton(fgt, "router/bgp", spec["top"], dry_run)
+    for nb in spec.get("neighbors", []):
+        set_nested_item(fgt, "router/bgp/neighbor", nb["ip"], nb, dry_run)
+    for rd in spec.get("redistribute", []):
+        set_nested_item(fgt, "router/bgp/redistribute", rd["name"], rd, dry_run)
 
 
 def apply(fgt, label, docs, singles, dry_run):
@@ -182,8 +223,9 @@ def apply(fgt, label, docs, singles, dry_run):
         s = fgt_apply.apply_doc(fgt, doc, dry_run=dry_run)
         for k in total:
             total[k] += s[k]
-    for path, obj in singles:
-        set_singleton(fgt, path, obj, dry_run)
+    for kind, spec in singles:
+        if kind == "bgp":
+            apply_bgp(fgt, spec, dry_run)
     print(f"  [{label}] " + ", ".join(f"{k}={v}" for k, v in total.items()))
     return total
 
@@ -220,10 +262,10 @@ def main():
 
     devs = load_devices(args.devices)
     targets = {
-        "hub1": (hub_doc(rem_eip, H1_LOCAL, H1_PEER), hub_vip_doc(), [("router/bgp", hub_bgp(H1_PEER))]),
-        "hub2": (hub_doc(rem_eip, H2_LOCAL, H2_PEER), hub_vip_doc(), [("router/bgp", hub_bgp(H2_PEER))]),
+        "hub1": (hub_doc(rem_eip, H1_LOCAL, H1_PEER), hub_vip_doc(), [("bgp", hub_bgp(H1_PEER))]),
+        "hub2": (hub_doc(rem_eip, H2_LOCAL, H2_PEER), hub_vip_doc(), [("bgp", hub_bgp(H2_PEER))]),
         "remote": (remote_doc(hub1_eip, hub2_eip, rem_ip), remote_vip_doc(),
-                   [("router/bgp", remote_bgp(rem_ip))]),
+                   [("bgp", remote_bgp(rem_ip))]),
     }
 
     for name, (doc, vip_doc, singles) in targets.items():

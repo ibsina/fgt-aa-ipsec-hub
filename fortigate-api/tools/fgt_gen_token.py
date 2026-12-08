@@ -96,12 +96,12 @@ def main():
         print(out, file=sys.stderr)
         sys.exit(f"generate-key failed on {args.host}")
 
-    # The token is a long token on its own line after the key label.
-    m = re.search(r"(?:API key|apikey|key)\s*[:=]?\s*([A-Za-z0-9]{32,})", out)
+    # The token is printed as "New API key: <token>" (typically 30 chars).
+    m = re.search(r"(?:New API key|API key|api-key)\s*[:=]\s*([A-Za-z0-9_\-]{16,})", out)
     if not m:
-        # fall back: the longest hex/base64-ish token-like string in the output
-        cands = re.findall(r"\b[A-Za-z0-9]{32,}\b", out)
-        cands = [x for x in cands if x != args.api_user]
+        # fall back: the longest token-like string in the output
+        cands = [x for x in re.findall(r"\b[A-Za-z0-9_\-]{24,}\b", out)
+                 if x != args.api_user]
         if not cands:
             print(out, file=sys.stderr)
             sys.exit(f"could not parse token on {args.host}")
