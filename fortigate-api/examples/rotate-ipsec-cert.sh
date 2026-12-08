@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# Demo: rotate the certificate used by an IPsec VPN on a FortiGate via REST API
+# ---------------------------------------------------------------------------
+# What you need on Linux:
+#   * an X.509 certificate in PEM form  (vpn.crt)
+#   * its matching PRIVATE KEY in PEM   (vpn.key, unencrypted)
+#   (FortiGate also accepts a single PKCS#12 .p12/.pfx + password instead.)
+#
+# Key facts:
+#   * Certificates are NOT installed through the CMDB API (/api/v2/cmdb/certificate/local
+#     is read-only). They are IMPORTED through the monitor API, base64-encoded.
+#   * The IPsec phase1-interface references certs by name and uses authmethod=signature.
+#
+# Usage: edit the variables, then run.  Needs: openssl, curl, base64.
+# ---------------------------------------------------------------------------
+set -euo pipefail
+
+FGT="10.0.0.5:8443"          # FortiGate host:admin-port
+TOKEN="PASTE_API_TOKEN"      # REST API token from an api-user
+VDOM="root"
+PHASE1="to-branch"           # IPsec phase1-interface name to rotate
+NEWCERT="vpn-cert-$(date +%Y%m%d)"   # name for the new local certificate on the FGT
+OLDERT="vpn-cert-OLD"        # existing cert to remove after cutover (optional)
+PEER="REMOTE-CA"             # remote CA/peer cert name (optional verification)
+
+AUTH=(-H "Authorization: Bearer $TOKEN")
+JSON=(-H "Content-Type: application/json")
+BASE="https://$FGT/api/v2"
+
+# --- 1. Create a certificate + key on Linux ---------------------------------
+# Demo = self-signed. Production: generate a CSR (openssl req -new ...) and have
+# your internal/public CA sign it, then import the signed cert below.
+openssl genrsa -out vpn.key 2048
+openssl req -new -x509 -key vpn.key -out vpn.crt -days 365 \
+  -subj "/C=MY/O=Demo/CN=$NEWCERT" \
+  -addext "subjectAltName=DNS:$NEWCERT"
+
+CERT_B64=$(base64 -w0 vpn.crt)
+KEY_B64=$(base64 -w0 vpn.key)
+
+# --- 2. Import the local certificate + private key (monitor API, base64) -----
+curl -sk -X POST "$BASE/monitor/vpn-certificate/local/import?vdom=$VDOM" \
+  "${AUTH[@]}" "${JSON[@]}" \
+  -d "{\"type\":\"local\",\"certname\":\"$NEWCERT\",
+       \"file_content\":\"$CERT_B64\",
+       \"key_file_content\":\"$KEY_B64\",
+       \"password\":\"\",\"key_password\":\"\"}"
+
+# --- 2b. (optional) Import the peer's CA so its cert can be verified ---------
+# CA_B64=$(base64 -w0 remote-ca.crt)
+# curl -sk -X POST "$BASE/monitor/vpn-certificate/ca/import?vdom=$VDOM" \
+#   "${AUTH[@]}" "${JSON[@]}" \
+#   -d "{\"type\":\"ca\",\"certname\":\"$PEER\",\"file_content\":\"$CA_B64\"}"
+
+# --- 3. Point the IPsec phase1-interface at the new certificate --------------
+curl -sk -X PUT "$BASE/cmdb/vpn.ipsec/phase1-interface/$PHASE1?vdom=$VDOM" \
+  "${AUTH[@]}" "${JSON[@]}" \
+  -d "{\"authmethod\":\"signature\",
+       \"certificate\":[\"$NEWCERT\"],
+       \"peer\":\"$PEER\",
+       \"peertype\":\"any\",
+       \"localid\":\"$NEWCERT\",
+       \"localid-type\":\"fqdn\",
+       \"send-cert-chain\":\"enable\"}"
+
+# --- 4. Verify ---------------------------------------------------------------
+echo "--- phase1 authmethod + certificate ---"
+curl -sk "$BASE/cmdb/vpn.ipsec/phase1-interface/$PHASE1?vdom=$VDOM&access_token=$TOKEN" \
+  | python3 -c 'import sys,json;r=json.load(sys.stdin)["results"];print(r["authmethod"], r["certificate"])'
+echo "--- local certificates installed ---"
+curl -sk "$BASE/monitor/vpn-certificate/local?vdom=$VDOM&access_token=$TOKEN" | head -c 500; echo
+echo "--- ipsec tunnel status ---"
+curl -sk "$BASE/monitor/vpn/ipsec" | head -c 500; echo
+
+# --- 5. After the new cert is in use, delete the old one ---------------------
+# curl -sk -X DELETE "$BASE/monitor/vpn-certificate/local/$OLDERT?vdom=$VDOM" "${AUTH[@]}"

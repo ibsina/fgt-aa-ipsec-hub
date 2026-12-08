@@ -93,6 +93,13 @@ python3 tests/test_mcp_client.py   # MCP client drives the (containerized) serve
 - **TLS:** FortiGates self-sign — verification off unless `FGT_VERIFY=1`.
 - **VDOM:** every call carries `?vdom=<name>` (`root` default); override `--vdom`.
 
+## Guides
+
+- [`docs/ROTATE-IPSEC-CERT.md`](docs/ROTATE-IPSEC-CERT.md) — rotate the certificate
+  used by an IPsec VPN (openssl + curl, import → phase1 flip → verify → cleanup).
+  Runnable: [`examples/rotate-ipsec-cert.sh`](examples/rotate-ipsec-cert.sh).
+- [`docs/API-REFERENCE.md`](docs/API-REFERENCE.md) — curated CMDB endpoint/field reference.
+
 ## Regenerating the reference
 
 ```bash
