@@ -166,14 +166,14 @@ variant.
 - Python with paramiko:
   `/home/ubuntu/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3`.
 
-## STATUS: RUNNING (ap-southeast-5), redeployed 2026-12-08 (2nd run) - 98 resources.
-## Endpoints this run: hub1 56.68.42.119, hub2 56.70.40.173, branch FGT 43.217.99.80,
-## branch Ubuntu 56.69.229.107. App VPC Ubuntus 192.168.50.200 (az1) / 192.168.100.200 (az2).
-## PQC VERIFIED: `diagnose vpn ike gateway list` shows `PQC-KEM (IKE): yes` + `PQC-KEM (all
-## IPsec): yes` (ML-KEM-1024 hybrid). Data path: branch FGT -> both App VPCs 0% loss.
-## Web servers: nginx on both App Ubuntus via user_data (app-web.sh); URLs
-## http://56.68.42.119:8081 (App VPC1) and :8082 (App VPC2). hub2's VIPs do NOT forward
-## (TGW return-path asymmetry). NOTE: first-boot nginx install can miss - if the page 404s,
-## re-run user_data via `terraform apply -replace=aws_instance.app1ubuntu -replace=...app2ubuntu`.
+## STATUS: TORN DOWN 2026-12-08 (destroy-20261208-0932.log) - 98 resources destroyed.
+## Region ap-southeast-5 verified clean: 0 EIPs, only the default VPC, TGW deleted, all
+## instances terminated, no orphan EBS volumes, state empty.
+## Redeploy tomorrow: `terraform apply -auto-approve` then `provision_fgt.py` (fresh EIPs each
+## time), then verify: PQC (`diagnose vpn ike gateway list` -> PQC-KEM yes), X.509
+## (same cmd -> peer-id-auth: yes), BGP TCP-AO (`diagnose sys tcp-auth-options` -> alg=2
+## (aes128)), FGSP (`diagnose sys session sync`), and the hub port3 route
+## (`get router info routing-table all | grep 10.0.0.`). Web pages via hub1
+## `http://<HubFGT1-EIP>:8081` (App VPC1) / `:8082` (App VPC2).
 ## Orphaned IAM roles from past applies (cost nothing): fgthaiamrole{fym,iow,jdx,wuz,zax}
 ## + matching fgtiamhaprofile* profiles.
