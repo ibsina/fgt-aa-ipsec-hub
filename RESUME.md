@@ -179,9 +179,28 @@ variant.
   **CA:TRUE with no keyUsage**, so FortiOS never offers them as IPsec certificates — rebuild
   them as leaves (see the doc's Step 1 trap) before any rotation.
 
-## STATUS: RUNNING 2026-12-08 13:16 UTC (apply-20261208-1316.log) - 98 resources added,
-## 0 changed, 0 destroyed. `terraform plan` = No changes. All 3 FGTs `ok ok`.
-## provision_fgt.py re-pushed IPsec/BGP/VIP config (provision-1328.log). Verified live:
+## STATUS: TORN DOWN 2026-12-08 15:2x UTC (destroy-20261208-1516.log) - 98 resources destroyed,
+## "Destroy complete! Resources: 98 destroyed." Verified afterwards in ap-southeast-5: state = 0
+## resources, 0 EIPs (all 4 released), only the default VPC left, TGW `deleted`, all 6 instances
+## `terminated`, no orphan EBS volumes. Region is clean; nothing here is billing.
+##
+## REDEPLOY TOMORROW (one pass, ~20 min; EIPs are NEW every time):
+##   1) cd /home/ubuntu/projects/fgt-aa-ipsec-hub && terraform apply -auto-approve
+##      (98 resources; the two TGW Connect peers are created LAST, ~8-10 min in - not a hang)
+##   2) /home/ubuntu/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3 provision_fgt.py
+##      (re-pushes IPsec + BGP + VIPs, because the peer public IPs are new; ~6 min)
+##   3) fix the App-VM web servers, which lose the first-boot race (their outbound path needs the
+##      TGW Connect peers): terraform apply -auto-approve -replace=aws_instance.app1ubuntu
+##      -replace=aws_instance.app2ubuntu
+##   4) verify: hub1 `http://<HubFGT1-EIP>:8081` / `:8082` -> 200; branch FGT ping
+##      192.168.50.200 + 192.168.100.200 = 0% loss; BGP Established on all units;
+##      PQC `PQC-KEM (IKE): yes`; X.509 `peer-id-auth: yes`; TCP-AO `alg=2(aes128)`;
+##      FGSP `diagnose sys session sync` counters moving.
+##   5) update fortigate-api/devices.json with the new EIPs (it holds the current hub1/branch
+##      API tokens) and re-mint an api-user on hub2 if the API is needed there.
+##
+## Last full verified state (2026-12-08 13:16 UTC, apply-20261208-1316.log): 98 added, 0 changed,
+## 0 destroyed; plan = No changes; all 3 FGTs `ok ok`; provision-1328.log re-pushed config:
 ## - IPsec: hub1 `to-branch` + hub2 `to-branch` 1/1 up; branch `to-hub1` + `to-hub2` up.
 ##   PQC: `PQC-KEM (IKE): yes`, `PQC-KEM (all IPsec): yes`. X.509: `peer-id-auth: yes`.
 ## - eBGP Established everywhere: hub1<->branch PfxRcd 6, hub2<->branch 4,
@@ -192,9 +211,5 @@ variant.
 ##   create counters mirrored (326 vs 328), `nCfg_sess_sync_num=5` on both.
 ## - End-to-end: branch FGT `execute ping 192.168.50.200` and `...100.200` = 0% loss.
 ## - Web pages: http://43.217.194.200:8081 -> 200 (App VPC1), :8082 -> 200 (App VPC2).
-##   Both App-VM nginx installs needed the known first-boot race fix:
-##   `terraform apply -replace=aws_instance.app1ubuntu -replace=aws_instance.app2ubuntu`
-##   (replace-appvm-1316.log) once the TGW Connect peers existed.
-## STOP: `terraform destroy -auto-approve` (~12 min, 98 resources).
 ## Orphaned IAM roles from past applies (cost nothing): fgthaiamrole{fym,iow,jdx,wuz,zax}
-## + matching fgtiamhaprofile* profiles.
+## + matching fgtiamhaprofile* profiles (same list as before this deployment).

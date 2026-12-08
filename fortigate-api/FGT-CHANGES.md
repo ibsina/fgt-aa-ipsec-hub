@@ -10,6 +10,11 @@ route, VIP, or tunnel config was written (provisioning was run `--dry-run` only)
 The lab was destroyed and redeployed, so the addresses and the API access below
 supersede the block further down (that one was the earlier Seoul deployment).
 
+**All units were destroyed again at 2026-12-08 15:2x UTC** (`destroy-20261208-1516.log`,
+98 resources). The API users below live on those instances, so they are gone with them —
+re-create them on the next `terraform apply` with `tools/fgt_api_user.py`. The EIPs and
+tokens in `devices.json` are stale until then.
+
 Current units (EIPs change on every redeploy):
 
 | Unit | EIP | admin port | REST API user |
