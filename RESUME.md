@@ -25,17 +25,17 @@ Terraform project that extends Fortinet's `aws/8.0/transitgwyconnect` template:
 ## Address plan (Malaysia deployment, 2026-12-08)
 | Asset | Value |
 |---|---|
-| Hub FGT1 port1 (public, EIP) | 43.217.1.184  (10.0.0.5) |
-| Hub FGT2 port1 (public, EIP) | 43.217.51.253 (10.0.0.70) |
-| Branch FGT port1 (public, EIP) | 43.217.52.73 (172.16.0.5) |
+| Hub FGT1 port1 (public, EIP) | 43.217.194.200 (10.0.0.5) |
+| Hub FGT2 port1 (public, EIP) | 56.69.9.36 (10.0.0.70) |
+| Branch FGT port1 (public, EIP) | 56.69.218.176 (172.16.0.5) |
 | App VPC1 Ubuntu | 192.168.50.200 (behind FGTs) |
 | App VPC2 Ubuntu | 192.168.100.200 (behind FGTs) |
 | App VPC2 subnet / Ubuntu / TGW att | in az2 = ap-southeast-5c (same AZ as FGT2 hub); App VPC1 stays in az1 |
-| Branch Ubuntu | 172.16.0.100 (behind branch FGT; own EIP 43.217.22.95) |
+| Branch Ubuntu | 172.16.0.100 (behind branch FGT; own EIP 56.69.58.232) |
 | IPsec tunnels | hub1 169.254.1.1 <-> 169.254.1.2 branch; hub2 169.254.1.5 <-> 169.254.1.6 branch |
 | Hub port3 (FGSP sync) | hub1 10.0.0.54 (10.0.0.48/28), hub2 10.0.0.118 (10.0.0.112/28) |
 | ASNs | TGW 64512, hub1 7115, hub2 7116, branch 65010 |
-| Instance IDs | hub1 i-06c7f9889cf0b559d, hub2 i-06cd8b93e95ae73f0, branch i-0b767cc04b3405ecf |
+| Instance IDs | hub1 i-0db59fb5b3b5c7417, hub2 i-0c3022fc421be9b08, branch i-0ca1e502597d9816e, AppVPC1 Ubuntu i-07fe50166a3dd3c57, AppVPC2 Ubuntu i-06d6278b3d16e1c54, branch Ubuntu i-00a3e0523dedcd481 |
 
 ## VERIFIED WORKING (2026-12-08, ap-southeast-5)
 - `terraform apply`: **98 added, 0 changed, 0 destroyed**. All 3 FGTs boot ok, SSH (key
@@ -166,14 +166,22 @@ variant.
 - Python with paramiko:
   `/home/ubuntu/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3`.
 
-## STATUS: TORN DOWN 2026-12-08 (destroy-20261208-1122.log) - 98 resources destroyed.
-## Region ap-southeast-5 verified clean: 0 EIPs, only the default VPC, TGW deleted, all
-## instances terminated, no orphan EBS volumes, state empty.
-## Redeploy tomorrow: `terraform apply -auto-approve` then `provision_fgt.py` (fresh EIPs each
-## time), then verify: PQC (`diagnose vpn ike gateway list` -> PQC-KEM yes), X.509
-## (same cmd -> peer-id-auth: yes), BGP TCP-AO (`diagnose sys tcp-auth-options` -> alg=2
-## (aes128)), FGSP (`diagnose sys session sync`), and the hub port3 route
-## (`get router info routing-table all | grep 10.0.0.`). Web pages via hub1
-## `http://<HubFGT1-EIP>:8081` (App VPC1) / `:8082` (App VPC2).
+## STATUS: RUNNING 2026-12-08 13:16 UTC (apply-20261208-1316.log) - 98 resources added,
+## 0 changed, 0 destroyed. `terraform plan` = No changes. All 3 FGTs `ok ok`.
+## provision_fgt.py re-pushed IPsec/BGP/VIP config (provision-1328.log). Verified live:
+## - IPsec: hub1 `to-branch` + hub2 `to-branch` 1/1 up; branch `to-hub1` + `to-hub2` up.
+##   PQC: `PQC-KEM (IKE): yes`, `PQC-KEM (all IPsec): yes`. X.509: `peer-id-auth: yes`.
+## - eBGP Established everywhere: hub1<->branch PfxRcd 6, hub2<->branch 4,
+##   hub1/hub2<->TGW (169.254.120.2/.3, 169.254.102.2/.3) 2 each, branch 2 per tunnel.
+## - BGP TCP-AO: `diagnose sys tcp-auth-options` -> `send-id=1 recv-id=1 alg=2(aes128)`
+##   on all three FGTs.
+## - FGSP session sync: hub1 send=1008/recv=66, hub2 send=68/recv=1012 udp pkts;
+##   create counters mirrored (326 vs 328), `nCfg_sess_sync_num=5` on both.
+## - End-to-end: branch FGT `execute ping 192.168.50.200` and `...100.200` = 0% loss.
+## - Web pages: http://43.217.194.200:8081 -> 200 (App VPC1), :8082 -> 200 (App VPC2).
+##   Both App-VM nginx installs needed the known first-boot race fix:
+##   `terraform apply -replace=aws_instance.app1ubuntu -replace=aws_instance.app2ubuntu`
+##   (replace-appvm-1316.log) once the TGW Connect peers existed.
+## STOP: `terraform destroy -auto-approve` (~12 min, 98 resources).
 ## Orphaned IAM roles from past applies (cost nothing): fgthaiamrole{fym,iow,jdx,wuz,zax}
 ## + matching fgtiamhaprofile* profiles.

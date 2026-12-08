@@ -59,26 +59,53 @@ diff <(openssl x509 -in vpn.crt -noout -pubkey) <(openssl rsa -in vpn.key -pubou
 FGT="10.0.0.5:8443"; TOKEN="PASTE_API_TOKEN"; VDOM="root"
 BASE="https://$FGT/api/v2"
 
+# base64 of the FULL PEM text (armored) for BOTH files
+CERT_B64=$(base64 -w0 vpn.crt)
+KEY_B64=$(base64 -w0 vpn.key)
+
 curl -sk -X POST "$BASE/monitor/vpn-certificate/local/import?vdom=$VDOM" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d "{\"type\":\"local\",\"certname\":\"vpn-cert-2026\",
+  -d "{\"type\":\"regular\",\"certname\":\"vpn-cert-2026\",\"scope\":\"vdom\",
        \"file_content\":\"$CERT_B64\",
        \"key_file_content\":\"$KEY_B64\",
-       \"password\":\"\",\"key_password\":\"\"}"
+       \"password\":\"\"}"
 ```
 
-Body fields: `type` (`local` for a cert+key), `certname` (name on the FortiGate),
-`file_content` (base64 cert), `key_file_content` (base64 key), `password`
-(cert-file password, empty for PEM), `key_password` (key password, empty if none).
+Body fields: `type` (**`regular`** for a cert + separate key file — see the type table
+below), `certname` (name on the FortiGate), `scope` (`vdom` | `global`),
+`file_content` (base64 PEM cert), `key_file_content` (base64 PEM key), `password`
+(key password; `""` for an unencrypted key).
+
+### Which `type` to use (verified on FortiOS 8.0.2 build 251)
+
+| API `type` | GUI equivalent | Send | Result |
+|---|---|---|---|
+| **`regular`** | *Create/Import > Certificate* (cert **file** + key **file**) | `file_content` + `key_file_content`, both **armored PEM base64** | ✅ works |
+| `pkcs12` | *Create/Import > Certificate > PKCS12* | `file_content` = base64 of the **.p12**, `password` = p12 password | ✅ works |
+| `local` | *Create/Import > Certificate > Local Certificate* | cert only, **no key** (the key must already be on the box, e.g. a FortiGate-generated CSR) | ❌ `-396` if you pass a key |
+
+`local` is not "local certificate" in the loose sense — it is the GUI's *Local Certificate*
+case, which by definition carries **no private key**. Passing `key_file_content` with
+`type: local` always fails with `-396` ("import failed"), whatever the encoding. Use
+`regular`.
 
 ### Step 2b — (optional) import the peer's CA for verification
 
 ```bash
 CA_B64=$(base64 -w0 remote-ca.crt)
 curl -sk -X POST "$BASE/monitor/vpn-certificate/ca/import?vdom=$VDOM" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ***" -H "Content-Type: application/json" \
   -d "{\"type\":\"ca\",\"certname\":\"REMOTE-CA\",\"file_content\":\"$CA_B64\"}"
 ```
+
+### Verify what actually landed (do not trust the 200 alone)
+
+```bash
+# CLI — prints the modulus of the cert AND of the stored key:
+execute vpn certificate local verify <certname>
+#   -> "Certificate file and private key file are matched."  == good
+```
+
 
 ---
 
@@ -119,21 +146,28 @@ tunnel down/up`), or wait for the SA lifetime.
 # which cert the phase1 now uses
 curl -sk "$BASE/cmdb/vpn.ipsec/phase1-interface/to-branch?vdom=$VDOM&access_token=$TOKEN"
 
-# local certificates installed on the box
-curl -sk "$BASE/monitor/vpn-certificate/local?vdom=$VDOM&access_token=$TOKEN"
+# local certificates installed on the box (CMDB — the monitor list 404s on 8.0.2)
+curl -sk "$BASE/cmdb/vpn.certificate/local?vdom=$VDOM&access_token=$TOKEN"
 
 # IPsec tunnel / SA status
-curl -sk "$BASE/monitor/vpn/ipsec"
+curl -sk "$BASE/monitor/vpn/ipsec?vdom=$VDOM&access_token=$TOKEN"
+
+# strongest check: does the stored key match the stored cert?  (CLI)
+#   execute vpn certificate local verify <certname>
 ```
 
 ---
 
 ## Step 5 — Retire the old certificate (after cutover)
 
+Delete through the **CMDB** table (the monitor DELETE path 404s):
+
 ```bash
-curl -sk -X DELETE "$BASE/monitor/vpn-certificate/local/vpn-cert-OLD?vdom=$VDOM" \
-  -H "Authorization: Bearer $TOKEN"
+curl -sk -X DELETE "$BASE/cmdb/vpn.certificate/local/vpn-cert-OLD?vdom=$VDOM" \
+  -H "Authorization: Bearer ***"
+# -> {"mkey":"vpn-cert-OLD","status":"success","http_status":200,...}
 ```
+
 
 ---
 
@@ -155,16 +189,22 @@ phase1 `PUT` back to the old name.
   **session login** instead, mutating calls (`POST`/`PUT`/`DELETE`) require
   `-H "X-CSRFTOKEN: <ccsrftoken cookie value>"`.
 - **base64 must be single-line** — always `base64 -w0`, or the JSON body breaks.
-- **Field-name check:** the monitor-import fields above follow the FortiOS API
-  contract. Confirm against the exact build in one call:
-  ```bash
-  curl -k "$BASE/monitor/vpn-certificate/local/import?action=schema&access_token=$TOKEN"
-  ```
+- **Encode the armored PEM, not the DER.** `base64 -w0 vpn.crt` / `vpn.key` (headers
+  included) is what 8.0.2 accepts for `type: regular`. Sending the bare base64 of the
+  DER bodies (a common recipe in the wild) fails with `-328`.
+- **`scope` is not optional in practice:** `"scope":"vdom"` (or `global`).
+- **There is no schema endpoint to probe:** `.../import?action=schema` returns `401`
+  on this build; the field list below is from the Fortinet administration guide and
+  confirmed by the working call.
+- **The monitor cert list does not exist on 8.0.2:** `GET /monitor/vpn-certificate/local`
+  → `404`. List certs from the CMDB table instead.
 - **TLS:** `-sk` disables verification for the self-signed admin GUI; never skip
   verification for production integration.
 - **VDOM:** every call carries `?vdom=<name>` (`root` by default).
-- **The CMDB path is read-only:** `GET /api/v2/cmdb/certificate/local` lists/reads
-  certs; it cannot install them. Use the monitor import endpoints.
+- **The CMDB cert table is read-only for *content*:** `POST /api/v2/cmdb/vpn.certificate/local`
+  cannot install a certificate (there is no `certificate` field — the CLI exposes only
+  `private-key`). Installation only happens through the monitor import endpoints or
+  `execute vpn certificate local import scp|tftp <file> cer|p12`.
 
 ---
 
@@ -172,8 +212,13 @@ phase1 `PUT` back to the old name.
 
 | Symptom | Cause / fix |
 |---|---|
-| `-8102`/parse error on import | `file_content` not valid single-line base64, or missing `key_file_content` |
+| `-396` on import | You sent `type: "local"` **with** `key_file_content`. `local` = cert-only (key already on the box). Use `type: "regular"` for cert+key. |
+| `-328` on import | FortiOS could not match/validate the cert content: cert and key don't correspond, **or** the same certificate is already installed (duplicate), **or** the content was DER-base64 instead of armored-PEM-base64. |
+| `-324` on import | `file_content` is not a parseable certificate (wrong file, or double-encoded base64). |
+| `-145` | "The imported local certificate is invalid" (e.g. full-armored PEM on older builds, or a cert whose key/CSR it can't associate). |
+| `424` / 500 with no `error` code | A required field is missing — typically `key_file_content` for a cert+key import. |
 | Cert imported but tunnel still on old cert | phase1 `PUT` didn't apply — check `?vdom=` and the phase1 name |
 | Phase1 rejects `authmethod` | value must be `psk` or `signature` (not `cert`) |
 | Peer won't come up | peer's CA not imported / `peer` name wrong / `localid` mismatch |
 | `403` on writes | session auth without `X-CSRFTOKEN`, or accprofile lacks `vpngrp` |
+| `404` on `DELETE /monitor/vpn-certificate/local/<name>` | wrong API family — delete via `DELETE /cmdb/vpn.certificate/local/<name>` |

@@ -39,13 +39,16 @@ openssl req -new -x509 -key vpn.key -out vpn.crt -days 365 \
 CERT_B64=$(base64 -w0 vpn.crt)
 KEY_B64=$(base64 -w0 vpn.key)
 
-# --- 2. Import the local certificate + private key (monitor API, base64) -----
+# --- 2. Import the certificate + private key (monitor API, base64) -----------
+# type "regular" = GUI "Certificate" (cert file + key file). NOT "local":
+# "local" is the cert-only case (key already on the box) and returns -396
+# when you also send a key. Both blobs are base64 of the FULL armored PEM.
 curl -sk -X POST "$BASE/monitor/vpn-certificate/local/import?vdom=$VDOM" \
   "${AUTH[@]}" "${JSON[@]}" \
-  -d "{\"type\":\"local\",\"certname\":\"$NEWCERT\",
+  -d "{\"type\":\"regular\",\"certname\":\"$NEWCERT\",\"scope\":\"vdom\",
        \"file_content\":\"$CERT_B64\",
        \"key_file_content\":\"$KEY_B64\",
-       \"password\":\"\",\"key_password\":\"\"}"
+       \"password\":\"\"}"
 
 # --- 2b. (optional) Import the peer's CA so its cert can be verified ---------
 # CA_B64=$(base64 -w0 remote-ca.crt)
@@ -68,10 +71,10 @@ curl -sk -X PUT "$BASE/cmdb/vpn.ipsec/phase1-interface/$PHASE1?vdom=$VDOM" \
 echo "--- phase1 authmethod + certificate ---"
 curl -sk "$BASE/cmdb/vpn.ipsec/phase1-interface/$PHASE1?vdom=$VDOM&access_token=$TOKEN" \
   | python3 -c 'import sys,json;r=json.load(sys.stdin)["results"];print(r["authmethod"], r["certificate"])'
-echo "--- local certificates installed ---"
-curl -sk "$BASE/monitor/vpn-certificate/local?vdom=$VDOM&access_token=$TOKEN" | head -c 500; echo
+echo "--- local certificates installed (CMDB; the monitor list 404s on 8.0.2) ---"
+curl -sk "$BASE/cmdb/vpn.certificate/local?vdom=$VDOM&access_token=$TOKEN" | head -c 500; echo
 echo "--- ipsec tunnel status ---"
 curl -sk "$BASE/monitor/vpn/ipsec" | head -c 500; echo
 
 # --- 5. After the new cert is in use, delete the old one ---------------------
-# curl -sk -X DELETE "$BASE/monitor/vpn-certificate/local/$OLDERT?vdom=$VDOM" "${AUTH[@]}"
+# curl -sk -X DELETE "$BASE/cmdb/vpn.certificate/local/$OLDERT?vdom=$VDOM" "${AUTH[@]}"
