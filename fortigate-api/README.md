@@ -3,7 +3,10 @@
 Toolkit that drives a FortiGate through the FortiOS **CMDB REST API**
 (`/api/v2/cmdb`) instead of SSH/CLI pushes, plus an **MCP server** (Docker-ready)
 so an AI agent can configure and manage the firewall. Built against the FortiOS
-**8.0.3** Swagger specs (firewall / vpn / router).
+**8.0.3** CMDB Swagger specs (firewall / vpn / certificate / router) kept in this
+directory — `tools/gen_reference.py` regenerates `docs/API-REFERENCE.md` from them
+(`python3 tools/gen_reference.py > docs/API-REFERENCE.md`; the spec files themselves
+are gitignored).
 
 Lives under the `fgt-aa-ipsec-hub` project so the site-to-site IPsec/eBGP lab is
 provisioned over the API rather than `paramiko`.
@@ -87,8 +90,10 @@ python3 tests/test_mcp_client.py   # MCP client drives the (containerized) serve
 
 ## Auth notes
 
-- **Token (preferred):** sent as both `Authorization: Bearer <token>` and the
-  `access_token` query param (the swagger `securityDefinition`).
+- **Token (preferred):** `Authorization: Bearer <token>`. The client also appends the
+  `access_token` query param (the swagger `securityDefinition`), which costs nothing — but
+  **the header is what authenticates**: on 8.0.2 a request carrying only
+  `?access_token=<token>` returns 401 on every endpoint. Hand-written curl must send the header.
 - **Session:** set `FGT_USER`/`FGT_PASS`; the client POSTs `/logincheck`.
 - **TLS:** FortiGates self-sign — verification off unless `FGT_VERIFY=1`.
 - **VDOM:** every call carries `?vdom=<name>` (`root` default); override `--vdom`.
@@ -96,8 +101,10 @@ python3 tests/test_mcp_client.py   # MCP client drives the (containerized) serve
 ## Guides
 
 - [`docs/ROTATE-IPSEC-CERT.md`](docs/ROTATE-IPSEC-CERT.md) — rotate the certificate
-  used by an IPsec VPN (openssl + curl, import → phase1 flip → verify → cleanup).
-  Runnable: [`examples/rotate-ipsec-cert.sh`](examples/rotate-ipsec-cert.sh).
+  used by an IPsec VPN (openssl + curl, install → phase1 flip → verify → cleanup).
+  Runnable: [`examples/rotate-ipsec-cert.sh`](examples/rotate-ipsec-cert.sh) — reads the live
+  phase1, the user-peer object and its CA first, then supports `--snapshot-only`, `--dry-run`,
+  `--rollback <snapshot>` and `--retire-old`.
 - [`docs/API-REFERENCE.md`](docs/API-REFERENCE.md) — curated CMDB endpoint/field reference.
 
 ## Regenerating the reference

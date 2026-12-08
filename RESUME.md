@@ -166,6 +166,19 @@ variant.
 - Python with paramiko:
   `/home/ubuntu/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3`.
 
+## API access + certificate-rotation tooling (added 2026-12-08)
+- REST API users: **hub1 and the branch have `admin-api`** (token in
+  `fortigate-api/devices.json`, which is gitignored); **hub2 has none yet** — add one with
+  `fortigate-api/tools/fgt_api_user.py` before automating hub2.
+- `fortigate-api/docs/ROTATE-IPSEC-CERT.md` + `examples/rotate-ipsec-cert.sh`: rotate the
+  certificate an IPsec phase1 authenticates with. The script reads the live phase1, the
+  `user peer` it points at and that peer's CA, snapshots the phase1 fields, and supports
+  `--snapshot-only` / `--dry-run` / `--rollback <snapshot>` / `--retire-old`.
+- The tunnels authenticate with the built-in `Fortinet_Factory` cert + the `fgt-peer` user peer
+  (CA `Fortinet_CA`). The local certs on hub1 (`vpn-cert-2026`, `vpn-cert3-2026`) are
+  **CA:TRUE with no keyUsage**, so FortiOS never offers them as IPsec certificates — rebuild
+  them as leaves (see the doc's Step 1 trap) before any rotation.
+
 ## STATUS: RUNNING 2026-12-08 13:16 UTC (apply-20261208-1316.log) - 98 resources added,
 ## 0 changed, 0 destroyed. `terraform plan` = No changes. All 3 FGTs `ok ok`.
 ## provision_fgt.py re-pushed IPsec/BGP/VIP config (provision-1328.log). Verified live:
