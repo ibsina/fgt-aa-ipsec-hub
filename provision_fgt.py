@@ -108,6 +108,10 @@ def hub_config(hub_id, remote_eip, local, peer, asn):
         f"set remote-gw {remote_eip}",
         f"set psksecret {PSK}",
         "set proposal aes256-sha256",
+        # Post-Quantum Cryptography: ML-KEM-1024 (FIPS 203) hybrid key exchange
+        # (RFC 9370 ADDKE) + childless IKEv2 (RFC 6023) so IKE_INTERMEDIATE/FE can run.
+        "set addke1 ml-kem-1024",
+        "set childless-ike enable",
         "set dpd on-demand",
         "set dpd-retrycount 2",
         "set dpd-retryinterval 2",
@@ -117,6 +121,7 @@ def hub_config(hub_id, remote_eip, local, peer, asn):
         f'edit "to-branch"',
         f'set phase1name "to-branch"',
         "set proposal aes256-sha256",
+        "set addke1 ml-kem-1024",
         "next",
         "end",
         "config system interface",
@@ -169,6 +174,8 @@ def remote_config(hub1_eip, hub2_eip, remote_ip):
         f"set remote-gw {hub1_eip}",
         f"set psksecret {PSK}",
         "set proposal aes256-sha256",
+        "set addke1 ml-kem-1024",
+        "set childless-ike enable",
         "set dpd on-demand",
         "set dpd-retrycount 2",
         "set dpd-retryinterval 2",
@@ -180,6 +187,8 @@ def remote_config(hub1_eip, hub2_eip, remote_ip):
         f"set remote-gw {hub2_eip}",
         f"set psksecret {PSK}",
         "set proposal aes256-sha256",
+        "set addke1 ml-kem-1024",
+        "set childless-ike enable",
         "set dpd on-demand",
         "set dpd-retrycount 2",
         "set dpd-retryinterval 2",
@@ -189,10 +198,12 @@ def remote_config(hub1_eip, hub2_eip, remote_ip):
         'edit "to-hub1"',
         'set phase1name "to-hub1"',
         "set proposal aes256-sha256",
+        "set addke1 ml-kem-1024",
         "next",
         'edit "to-hub2"',
         'set phase1name "to-hub2"',
         "set proposal aes256-sha256",
+        "set addke1 ml-kem-1024",
         "next",
         "end",
         "config system interface",
@@ -371,6 +382,8 @@ def main():
         cmds = [
             "get vpn ipsec tunnel summary",
             "get router info bgp summary",
+            "show vpn ipsec phase1-interface",
+            "diagnose vpn ike gateway list",
         ]
         if label != "REMOTE FGT":
             # FGSP session-sync verification on the two A/A hubs

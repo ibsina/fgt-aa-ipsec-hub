@@ -97,6 +97,13 @@ Measured (hub1 EC2 stopped out-of-band, branch polled every ~3s):
 - Optional next step for sub-second: BFD for BGP (`config router bgp`/`config neighbor`/
   `set bfd enable`). Not enabled.
 
+## Post-Quantum Cryptography (PQC) — implemented, runtime-verify on redeploy
+`provision_fgt.py` now sets, on BOTH ends of every branch<->hub tunnel (phase1 + phase2):
+`set addke1 ml-kem-1024` (FIPS 203 hybrid KE, RFC 9370) and `set childless-ike enable` on the
+phase1 (RFC 6023). Verify after a redeploy: `diagnose vpn ike gateway list` shows
+`PQC-KEM (IKE): yes`. QKD (the hybrid-QKD half of the Fortinet doc) is NOT configured - it
+needs an external QKD system (`config vpn qkd`), which this lab lacks.
+
 ## Gotchas hit (fix in the .tf / script / conf)
 1. **FGSP needs hub-to-hub L3 reachability on the peer link.** The template puts hub1 in the
    az1 subnets and hub2 in the az2 subnets, so their port3 interfaces are in *different* /28s

@@ -177,6 +177,39 @@ for stability; 3s is aggressive - raise toward 6-9 if the overlay sessions flap.
 remaining ~10s after TGW marks the peer down is AWS-internal TGW route convergence, NOT
 BGP-timer-bound and not configurable from our side; TGW Connect has no BFD.
 
+### Post-Quantum Cryptography (PQC) for the IPsec tunnels
+
+The branch<->hub IPsec tunnels use **hybrid post-quantum key exchange** (FortiOS 8.0 PQC,
+RFC 9370 ADDKE + RFC 9242 IKE_INTERMEDIATE): the ML-KEM (FIPS 203) KEM runs in addition to the
+classic DH group. Set on BOTH ends of every branch<->hub tunnel by `provision_fgt.py`:
+
+```
+config vpn ipsec phase1-interface
+    edit "<to-branch|to-hub1|to-hub2>"
+        set proposal aes256-sha256
+        set addke1 ml-kem-1024     # FIPS 203 ML-KEM (Kyber); numeric id 1080
+        set childless-ike enable   # RFC 6023, for the extra KE rounds
+    next
+end
+config vpn ipsec phase2-interface
+    edit "<to-branch|to-hub1|to-hub2>"
+        set proposal aes256-sha256
+        set addke1 ml-kem-1024
+    next
+end
+```
+
+Both peers must offer ML-KEM (they must match). Verify at runtime on the branch or a hub:
+`diagnose vpn ike gateway list` -> `PQC-KEM (IKE): yes` / `PQC-KEM (all IPsec): yes`, and
+`show vpn ipsec phase1-interface` -> `set addke1 ml-kem-1024`. Other KEMs exist
+(`ml-kem-512/768`, plus NON-FIPS-203 `kyber*`, `frodo-*`, `bike-*`, `hqc*`); only ML-KEM
+512/768/1024 are NIST FIPS 203. Use addke2..addke7 for extra KEM rounds.
+
+**QKD is NOT configured.** The "hybrid QKD" half of the Fortinet doc needs an external
+Quantum Key Distribution system that pushes keys to the FortiGate over a socket (`config vpn
+qkd` with server/port/id/peer, then `set qkd allow|require` + `set qkd-hybrid` on the phase1).
+This lab has no QKD appliance, so only the PQC half is enabled.
+
 ---
 
 ## Prerequisites
