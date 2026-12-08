@@ -363,6 +363,57 @@ def remote_vip_config(own_eip):
     ]
 
 
+def hub_http_vip_config():
+    """HTTP VIPs: expose each App VPC Ubuntu's nginx (port 80) through the hub.
+
+    extport 8081 -> 192.168.50.200:80 (App VPC1), 8082 -> 192.168.100.200:80 (App VPC2).
+    extip 0.0.0.0 = match the interface IP (AWS 1:1 EIP NAT hides the public IP)."""
+    return [
+        "config firewall vip",
+        'edit "app1-ubuntu-http"',
+        "set extip 0.0.0.0",
+        'set extintf "port1"',
+        "set portforward enable",
+        'set mappedip "192.168.50.200"',
+        "set extport 8081",
+        "set mappedport 80",
+        "next",
+        'edit "app2-ubuntu-http"',
+        "set extip 0.0.0.0",
+        'set extintf "port1"',
+        "set portforward enable",
+        'set mappedip "192.168.100.200"',
+        "set extport 8082",
+        "set mappedport 80",
+        "next",
+        "end",
+        "config firewall policy",
+        "edit 22",
+        'set name "vip-app1-http"',
+        'set srcintf "port1"',
+        'set dstintf "tgwc"',
+        "set action accept",
+        'set srcaddr "all"',
+        'set dstaddr "app1-ubuntu-http"',
+        'set schedule "always"',
+        'set service "ALL"',
+        "set nat enable",
+        "next",
+        "edit 23",
+        'set name "vip-app2-http"',
+        'set srcintf "port1"',
+        'set dstintf "tgwc"',
+        "set action accept",
+        'set srcaddr "all"',
+        'set dstaddr "app2-ubuntu-http"',
+        'set schedule "always"',
+        'set service "ALL"',
+        "set nat enable",
+        "next",
+        "end",
+    ]
+
+
 def main():
     o = tf_outputs()
     hub1 = o["FGTPublicIP"]["value"]
@@ -372,7 +423,9 @@ def main():
 
     push_config(hub1, hub_config(1, rem, H1_LOCAL, H1_PEER, HUB1_ASN), "HUB FGT1")
     push_config(hub1, hub_vip_config(hub1), "HUB FGT1 (VIPs)")
+    push_config(hub1, hub_http_vip_config(), "HUB FGT1 (HTTP VIPs)")
     push_config(hub2, hub_config(2, rem, H2_LOCAL, H2_PEER, HUB2_ASN), "HUB FGT2")
+    push_config(hub2, hub_http_vip_config(), "HUB FGT2 (HTTP VIPs)")
     push_config(rem, remote_config(hub1, hub2, o["RemoteUbuntuPrivateIP"]["value"]), "REMOTE FGT")
     push_config(rem, remote_vip_config(rem), "REMOTE FGT (VIP)")
 

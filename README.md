@@ -210,6 +210,29 @@ Quantum Key Distribution system that pushes keys to the FortiGate over a socket 
 qkd` with server/port/id/peer, then `set qkd allow|require` + `set qkd-hybrid` on the phase1).
 This lab has no QKD appliance, so only the PQC half is enabled.
 
+### Web servers on the App VPC Ubuntus
+
+Each App VPC Ubuntu runs nginx serving a page that reports its own location facts (private IP,
+VPC ID, subnet, region, AZ, instance id), generated at first boot by `app-web.sh` (wired into
+each instance's `user_data`). Reached through hub HTTP VIP port-forwards (`extip 0.0.0.0`,
+`extintf port1`; policy `srcintf port1 -> dstintf tgwc`, extport 8081/8082):
+
+| URL | Target |
+|---|---|
+| `http://<HubFGT1-EIP>:8081` | App VPC1 Ubuntu 192.168.50.200:80 (az1) |
+| `http://<HubFGT1-EIP>:8082` | App VPC2 Ubuntu 192.168.100.200:80 (az2) |
+
+Caveats learned here:
+- The hub port1 SG must allow 8081-8082 and each App Ubuntu SG must allow 80 (both added in TF).
+- The VIP forwards reliably **only through the hub TGW picks for the return path**: the App
+  Ubuntus' return traffic goes `<app> -> TGW -> one hub` (0.0.0.0/0 is propagated from BOTH
+  connect peers), so Hub1's VIPs work and Hub2's do not. For a failover-proof URL, expose the
+  same page via the branch FGT instead (its IPsec return path is deterministic).
+- The App Ubuntus have no public IP; on FIRST boot their `user_data` `apt-get` can fail because
+  the TGW Connect peers (created last, ~10 min into apply) are not up yet, so nginx does not
+  install. If the page doesn't load, re-run user_data:
+  `terraform apply -replace=aws_instance.app1ubuntu -replace=aws_instance.app2ubuntu`.
+
 ---
 
 ## Prerequisites

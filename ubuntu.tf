@@ -38,6 +38,14 @@ resource "aws_security_group" "ubuntu2_sg" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
+  # nginx on the App VPC2 Ubuntu (reached through the hub HTTP VIP port-forward)
+  ingress {
+    from_port   = 80
+    to_port     = 80
+    protocol    = "6"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
   egress {
     from_port   = 0
     to_port     = 0
@@ -93,6 +101,7 @@ resource "aws_instance" "app1ubuntu" {
   subnet_id              = aws_subnet.csprivatesubnetaz1.id
   private_ip             = var.appubuntupriip[0]
   vpc_security_group_ids = [aws_security_group.ubuntu_sg.id]
+  user_data              = file("${path.module}/app-web.sh")
 
   root_block_device {
     volume_type = "gp2"
@@ -115,6 +124,7 @@ resource "aws_instance" "app2ubuntu" {
   subnet_id              = aws_subnet.cs2privatesubnetaz2.id
   private_ip             = var.app2ubuntupriip[0]
   vpc_security_group_ids = [aws_security_group.ubuntu2_sg.id]
+  user_data              = file("${path.module}/app-web.sh")
 
   root_block_device {
     volume_type = "gp2"

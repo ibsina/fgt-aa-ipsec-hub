@@ -282,6 +282,14 @@ resource "aws_security_group" "public_allow" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
+  # HTTP VIPs to the App VPC Ubuntus' nginx (8081 -> App VPC1, 8082 -> App VPC2)
+  ingress {
+    from_port   = 8081
+    to_port     = 8082
+    protocol    = "6"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
   egress {
     from_port   = 0
     to_port     = 0
@@ -427,6 +435,14 @@ resource "aws_security_group" "ubuntu_sg" {
     from_port   = -1
     to_port     = -1
     protocol    = "1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  # nginx on the App VPC Ubuntu (reached through the hub HTTP VIP port-forward)
+  ingress {
+    from_port   = 80
+    to_port     = 80
+    protocol    = "6"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
