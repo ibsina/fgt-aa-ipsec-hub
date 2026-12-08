@@ -74,7 +74,10 @@ def main():
     out = drain(chan, 4)
     c.close()
 
-    if "error" in out.lower() or "unknown action" in out.lower():
+    # FortiOS CLI error strings (avoid matching the word "error" in banners).
+    bad = any(s in out for s in ("Command fail", "Unknown action", "parse error",
+                                 "Attribute '", "not allowed"))
+    if bad:
         print(out, file=sys.stderr)
         sys.exit(f"FAILED to create api-user on {args.host}")
     print(f"# api-user '{args.user}' ready on {args.host} (trusthost {args.trust})")

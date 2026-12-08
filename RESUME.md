@@ -76,8 +76,17 @@ Terraform project that extends Fortinet's `aws/8.0/transitgwyconnect` template:
 Applied to all three FGTs (hubs via `fgtvm*.conf`; tunnels + branch BGP via `provision_fgt.py`):
 - phase1: `set dpd on-demand`, `set dpd-retrycount 2`, `set dpd-retryinterval 2` (was `on-idle`
   3x20s — a tunnel carrying traffic never probed a dead peer).
-- BGP global: `set keepalive-timer 3`, `set holdtime-timer 9` (was 60/180; per-neighbor
-  hold/connect were the 4294967295 "unlimited" sentinel).
+- BGP global: `set keepalive-timer 1`, `set holdtime-timer 3` (was 60/180; per-neighbor
+  hold/connect were the 4294967295 "unlimited" sentinel). This also drives the hub<->TGW
+  hold down to 3s (TGW Connect default is 10/30; AWS takes the LOWER proposed hold, so the
+  FGT value wins). BGP timers only renegotiate on session RESET - force with
+  `execute router clear bgp ip <neighbor>` after changing, then confirm with
+  `get router info bgp neighbor <ip>` (`hold time is 3`). AWS recommends 10/30 for
+  stability; 3 is aggressive, raise toward 6-9 if the overlay flaps.
+- End-to-end (branch FGT ping to App VM, active hub stopped): outage ~14s at hold 3 vs
+  ~19-21s at hold 9. Breakdown: branch switch ~3-5s; AWS TGW marks the peer down ~5s (hold 3);
+  then ~10s of AWS-internal TGW route convergence before the round trip resumes. That last
+  ~10s is NOT BGP-timer-bound and not tunable from our side (TGW Connect has no BFD).
 
 Measured (hub1 EC2 stopped out-of-band, branch polled every ~3s):
 - hub1 stops answering ~07:18:52 -> BGP to hub1 Idle 07:18:56 -> `to-hub1` tunnel down (DPD)

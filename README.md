@@ -134,8 +134,8 @@ config vpn ipsec phase1-interface
     next
 end
 config router bgp
-    set keepalive-timer 3
-    set holdtime-timer 9          # backstop: BGP drops a dead session in <=9s
+    set keepalive-timer 1
+    set holdtime-timer 3          # backstop: BGP drops a dead session in <=3s (BGP minimum)
 end
 ```
 
@@ -150,9 +150,29 @@ Measured (Malaysia, branch polled every ~3s, hub1 stopped out-of-band):
 
 = **~4-5s** to detect and fail over to the surviving hub. The key change is DPD
 `on-demand`: with `on-idle` a tunnel carrying traffic never probes, so a hard hub death goes
-undetected until the (now 9s) BGP hold expires. DPD fires first (~4s); the BGP hold is the
+undetected until the (now 3s) BGP hold expires. DPD fires first (~3-5s); the BGP hold is the
 fallback. For sub-second detection, enable BFD for BGP (`config router bgp` / `config
 neighbor` / `edit <n>` / `set bfd enable`) — not enabled here.
+
+**End-to-end (round-trip) outage is longer than the branch-side switch**, because the return
+packet (App VPC -> TGW -> hub -> branch) depends on AWS TGW re-routing. Measured with a
+continuous ping from the branch FGT to an App VM while the *active* hub was stopped:
+
+| phase | time |
+|---|---|
+| active hub stops answering -> branch BGP Idle + route switch to the other hub | ~3-5s |
+| AWS TGW marks the dead hub's Connect peer BGP `down` | ~5s (hold 3) / ~9s (hold 9) |
+| round-trip ping resumes | ~14s total (hold 3) / ~19-21s (hold 9) |
+
+**The hub <-> AWS TGW BGP timer IS tunable, and was optimized.** TGW Connect defaults to
+keepalive 10 / hold 30, but AWS negotiates the **lower** proposed hold, so the FortiGate's
+value wins. Setting the FGT global to keepalive 1 / hold 3 makes the effective hub<->TGW
+hold 3s (verify: `get router info bgp neighbor <tgw-ip>` -> `hold time is 3`). Changing BGP
+timers only takes effect when the session RESETS - force it with `execute router clear bgp ip
+<neighbor>`, otherwise the old value stays. Trade-off: AWS recommends matching TGW's 10/30
+for stability; 3s is aggressive - raise toward 6-9 if the overlay sessions flap. The
+remaining ~10s after TGW marks the peer down is AWS-internal TGW route convergence, NOT
+BGP-timer-bound and not configurable from our side; TGW Connect has no BFD.
 
 ---
 

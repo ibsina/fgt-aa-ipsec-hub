@@ -31,3 +31,20 @@ services:
     # Uncomment to drive multiple named devices from a mounted file:
     # volumes:
     #   - ./devices.json:/app/devices.json:ro
+
+  # Self-contained demo target: a mock FortiOS CMDB API. Enable with the "demo"
+  # profile and point the MCP at it:
+  #   FGT_HOST=mock-fortigate FGT_PORT=9443 FGT_TOKEN=test-token-123 \
+  #     docker compose --profile demo up --build -d
+  mock-fortigate:
+    build:
+      context: .
+      dockerfile: mcp/Dockerfile
+    image: fortigate-mcp:latest
+    container_name: mock-fortigate
+    profiles: ["demo"]
+    restart: unless-stopped
+    command: ["python", "tests/serve_mock.py"]
+    expose:
+      - "9443"
+

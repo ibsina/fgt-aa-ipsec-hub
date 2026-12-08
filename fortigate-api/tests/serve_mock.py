@@ -18,7 +18,8 @@ import subprocess  # noqa: E402
 
 
 def main():
-    srv = HTTPServer(("127.0.0.1", 9443), test_fortiapi.Handler)
+    # Bind 0.0.0.0 so a sibling container (the MCP server) can reach it.
+    srv = HTTPServer(("0.0.0.0", 9443), test_fortiapi.Handler)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     cert = tempfile.NamedTemporaryFile(suffix=".pem", delete=False)
     key = tempfile.NamedTemporaryFile(suffix=".pem", delete=False)
@@ -28,7 +29,7 @@ def main():
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     ctx.load_cert_chain(cert.name, key.name)
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
-    print("mock FortiOS on https://127.0.0.1:9443 (token test-token-123)", flush=True)
+    print("mock FortiOS on https://0.0.0.0:9443 (token test-token-123)", flush=True)
     srv.serve_forever()
 
 

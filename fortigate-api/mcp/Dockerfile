@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir -r /app/mcp/requirements.txt
 COPY fortiapi.py fgt_apply.py /app/
 COPY configs /app/configs
 COPY mcp /app/mcp
+COPY tests /app/tests
 
 # Serve Streamable HTTP on /mcp so MCP hosts can reach it over the network.
 ENV FGT_MCP_TRANSPORT=streamable-http \
