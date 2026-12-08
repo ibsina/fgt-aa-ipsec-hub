@@ -25,3 +25,6 @@ license*.lic
 # Python
 __pycache__/
 *.pyc
+
+# X.509 lab CA + per-FGT certs (private keys)
+certs/

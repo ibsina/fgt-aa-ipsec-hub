@@ -21,6 +21,10 @@ Connect + remote-branch site-to-site IPsec, deployed via Terraform).
 - **BGP TCP-AO** (RFC 5925) on the branch<->hub eBGP sessions: a `router key-chain "bgp-ao"`
   (cmac-aes128, key + accept/send lifetimes) referenced by `set auth-options`, with **no MD5
   fallback** (no `set password` anywhere).
+- **IPsec X.509 (signature) authentication** on the branch<->hub tunnels instead of a PSK:
+  a `user peer "fgt-peer"` bound to the built-in `Fortinet_CA`, and phase1 `set authmethod
+  signature` + `set certificate "Fortinet_Factory"` + `set peer "fgt-peer"`. `gen-certs.sh`
+  generates an optional custom CA + leaf certificates for an SCP/TFTP import variant.
 - **App VPC web servers**: nginx on both App VPC Ubuntus serving a location page (private IP,
   VPC ID, subnet, region, AZ, instance id), installed at first boot via instance `user_data`
   (`app-web.sh`), exposed through hub HTTP VIP port-forwards (extport 8081 -> App VPC1,

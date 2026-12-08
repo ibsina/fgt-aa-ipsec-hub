@@ -257,6 +257,29 @@ show full-configuration router bgp | grep -E 'auth-options|password'  # auth set
 
 Enabling `auth-options` resets the affected BGP sessions once (both ends must match).
 
+### IPsec X.509 (signature) authentication
+
+The branch<->hub tunnels authenticate with **X.509 certificates (IKEv2 signature auth)**, NOT a
+pre-shared key. `provision_fgt.py` creates a `config user peer "fgt-peer"` bound to the built-in
+**Fortinet_CA**, then each phase1 uses:
+
+```
+set authmethod signature
+set certificate "Fortinet_Factory"   # this unit's local device certificate
+set peer "fgt-peer"                  # validate the peer against Fortinet_CA
+```
+
+and no `psksecret`. Every FortiGate ships the `Fortinet_Factory` device certificate and the
+`Fortinet_CA` CA, so no certificate import is required - Fortinet documents exactly this path.
+
+Verify: `diagnose vpn ike gateway list` shows `peer-id-auth: yes` and a `peer-id:` carrying the
+peer's certificate subject (e.g. `CN=FGTAWSYJVNISOAFD, O=Fortinet, ...`).
+
+A private CA (own root + per-FGT leaf certs) is possible, but the FortiOS CLI cannot set a local
+certificate from a PEM (only `private-key` is CLI-settable). `gen-certs.sh` at the repo root
+generates a lab CA + leaf certs (`certs/`, gitignored); import those with
+`execute vpn certificate local import scp|tftp` if you'd rather not use the built-in PKI.
+
 ---
 
 ## Prerequisites

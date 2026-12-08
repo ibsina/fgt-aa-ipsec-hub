@@ -22,7 +22,7 @@ import paramiko
 
 DIR = "/home/ubuntu/projects/fgt-aa-ipsec-hub"
 KEY = "/home/ubuntu/projects/fgt-aa-ipsec-hub/isina-key-my.pem"
-PSK = "Fortinet_IPsec_2026!"
+PSK = "Fortinet_IPsec_2026!"  # UNUSED: IPsec now uses X.509 (signature) auth, not PSK
 # TCP-AO (RFC 5925) key shared by the branch<->hub BGP sessions. Must match on all
 # three FortiGates; applied via a router key-chain referenced by `set auth-options`.
 BGP_AO_KEY = "Fortinet_BGP_AO_2026!"
@@ -109,7 +109,11 @@ def hub_config(hub_id, remote_eip, local, peer, asn):
         "set type static",
         "set net-device enable",
         f"set remote-gw {remote_eip}",
-        f"set psksecret {PSK}",
+        # X.509 (signature) authentication via a user peer bound to Fortinet_CA,
+        # instead of a pre-shared key.
+        "set authmethod signature",
+        'set certificate "Fortinet_Factory"',
+        'set peer "fgt-peer"',
         "set proposal aes256-sha256",
         # Post-Quantum Cryptography: ML-KEM-1024 (FIPS 203) hybrid key exchange
         # (RFC 9370 ADDKE) + childless IKEv2 (RFC 6023) so IKE_INTERMEDIATE/FE can run.
@@ -177,7 +181,11 @@ def remote_config(hub1_eip, hub2_eip, remote_ip):
         "set type static",
         "set net-device enable",
         f"set remote-gw {hub1_eip}",
-        f"set psksecret {PSK}",
+        # X.509 (signature) authentication via a user peer bound to Fortinet_CA,
+        # instead of a pre-shared key.
+        "set authmethod signature",
+        'set certificate "Fortinet_Factory"',
+        'set peer "fgt-peer"',
         "set proposal aes256-sha256",
         "set addke1 ml-kem-1024",
         "set childless-ike enable",
@@ -190,7 +198,11 @@ def remote_config(hub1_eip, hub2_eip, remote_ip):
         "set type static",
         "set net-device enable",
         f"set remote-gw {hub2_eip}",
-        f"set psksecret {PSK}",
+        # X.509 (signature) authentication via a user peer bound to Fortinet_CA,
+        # instead of a pre-shared key.
+        "set authmethod signature",
+        'set certificate "Fortinet_Factory"',
+        'set peer "fgt-peer"',
         "set proposal aes256-sha256",
         "set addke1 ml-kem-1024",
         "set childless-ike enable",
@@ -443,6 +455,20 @@ def bgp_ao_keychain():
     ]
 
 
+def ipsec_peer_object():
+    """User peer referenced by the IPsec phase1 `set peer` for X.509 (signature) auth.
+
+    Bound to the built-in Fortinet_CA, so each FortiGate validates the peer's
+    Fortinet_Factory certificate against it. No pre-shared key is used."""
+    return [
+        "config user peer",
+        'edit "fgt-peer"',
+        'set ca "Fortinet_CA"',
+        "next",
+        "end",
+    ]
+
+
 def main():
     o = tf_outputs()
     hub1 = o["FGTPublicIP"]["value"]
@@ -453,6 +479,10 @@ def main():
     push_config(hub1, bgp_ao_keychain(), "HUB FGT1 (TCP-AO key-chain)")
     push_config(hub2, bgp_ao_keychain(), "HUB FGT2 (TCP-AO key-chain)")
     push_config(rem, bgp_ao_keychain(), "REMOTE FGT (TCP-AO key-chain)")
+
+    # IPsec X.509 (signature) peer object must exist before the phase1 `set peer`
+    for h, lab in ((hub1, "HUB FGT1"), (hub2, "HUB FGT2"), (rem, "REMOTE FGT")):
+        push_config(h, ipsec_peer_object(), f"{lab} (IPsec X.509 peer object)")
 
     push_config(hub1, hub_config(1, rem, H1_LOCAL, H1_PEER, HUB1_ASN), "HUB FGT1")
     push_config(hub1, hub_vip_config(hub1), "HUB FGT1 (VIPs)")

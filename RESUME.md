@@ -113,6 +113,15 @@ MD5 fallback (FortiOS hides auth-options if MD5 is set). Verified live:
 `grep -c 'set password'` = 0. The key-chain key MUST include accept-lifetime/send-lifetime or
 FortiOS discards it.
 
+## IPsec X.509 (signature) auth - applied + verified
+The branch<->hub tunnels now use IKEv2 **signature (certificate) auth**, not PSK:
+`provision_fgt.py` creates `user peer "fgt-peer"` (ca Fortinet_CA) and each phase1 sets
+`set authmethod signature` + `set certificate "Fortinet_Factory"` + `set peer "fgt-peer"`
+(no psksecret). Verified: `diagnose vpn ike gateway list` shows `peer-id-auth: yes` with the
+peer's cert subject, tunnels 1/1, BGP up, PQC still on. Uses Fortinet's built-in factory PKI;
+`gen-certs.sh` generates a custom CA + leaf certs (certs/, gitignored) for the SCP/TFTP import
+variant.
+
 ## Gotchas hit (fix in the .tf / script / conf)
 1. **FGSP needs hub-to-hub L3 reachability on the peer link.** The template puts hub1 in the
    az1 subnets and hub2 in the az2 subnets, so their port3 interfaces are in *different* /28s
