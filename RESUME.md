@@ -166,7 +166,7 @@ variant.
 - Python with paramiko:
   `/home/ubuntu/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3`.
 
-## STATUS: TORN DOWN 2026-12-08 (destroy-20261208-0932.log) - 98 resources destroyed.
+## STATUS: TORN DOWN 2026-12-08 (destroy-20261208-1122.log) - 98 resources destroyed.
 ## Region ap-southeast-5 verified clean: 0 EIPs, only the default VPC, TGW deleted, all
 ## instances terminated, no orphan EBS volumes, state empty.
 ## Redeploy tomorrow: `terraform apply -auto-approve` then `provision_fgt.py` (fresh EIPs each
