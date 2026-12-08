@@ -101,10 +101,31 @@ PY
   is then rejected, so nothing is created).
 - `range` is optional (`vdom` / `global`); an **unencrypted** key in `private-key` is fine, and
   setting `password` does not break the create.
-- `-56` ("Certificate and CSR cannot both be empty") here means the cert **content** is already
-  installed under another name — the same duplicate rule as the monitor import's `-328`. Delete
-  the old entry first, or install under the same name with a `PUT`.
+- **`POST` is create-only.** Re-posting an existing `name` gives `-5`
+  ("A duplicate entry already exists"), and re-posting the same cert *content* under a new name
+  gives `-56` ("Certificate and CSR cannot both be empty" — same duplicate rule as the monitor
+  import's `-328`).
+- **To rotate a cert under its existing name, `PUT` it** — `PUT /api/v2/cmdb/vpn.certificate/local/<name>`
+  with `{"certificate": ..., "private-key": ...}` replaces the content in place (verified: the
+  stored SHA-256 fingerprint becomes the new one). **Do not send `range` on the PUT** — it is
+  rejected with `-37` (`node_check_object fail! for range vdom`).
 - The cert lands in the phase1 datasource straight away (verified with `set certificate ?`).
+
+### Driver script
+
+`examples/rotate-ipsec-cert.sh` does all of the above and reads the live config first — it
+prints the phase1's current cert, the peer object it uses and **that peer's CA** (subject +
+fingerprint), snapshots the phase1 fields, and uses them for the flip and the rollback:
+
+```
+FGT=<host:port> TOKEN=<token> PHASE1=to-branch bash examples/rotate-ipsec-cert.sh --snapshot-only
+FGT=... bash examples/rotate-ipsec-cert.sh --dry-run          # everything except the flip
+FGT=... bash examples/rotate-ipsec-cert.sh                    # rotate
+FGT=... bash examples/rotate-ipsec-cert.sh --rollback <snapshot.json>
+FGT=... bash examples/rotate-ipsec-cert.sh --retire-old       # delete the old cert after verify
+```
+It exits early with the list of available phase1 names if you name a phase1 that does not exist
+(the usual cause of a `404`).
 
 ### Method B — monitor import (Fortinet's documented file-upload path)
 
@@ -322,3 +343,6 @@ phase1 `PUT` back to the old name.
 | Peer won't come up | peer's CA not imported / `peer` name wrong / `localid` mismatch |
 | `403` on writes | session auth without `X-CSRFTOKEN`, or accprofile lacks `vpngrp` |
 | `404` on `DELETE /monitor/vpn-certificate/local/<name>` | wrong API family — delete via `DELETE /cmdb/vpn.certificate/local/<name>` |
+| `404` on a phase1 `PUT`/`GET` | that phase1 name does not exist on this unit (e.g. `to-branch` exists on the hubs, `to-hub1`/`to-hub2` on the branch). List them: `.../phase1-interface?vdom=root&format=name` |
+| CMDB POST: `-5` | "A duplicate entry already exists" — the `name` is taken. `PUT` the existing entry instead to rotate it in place. |
+| CMDB PUT: `-37` | `range` (or another read-only field) was sent on the update. PUT only `certificate` + `private-key`. |
