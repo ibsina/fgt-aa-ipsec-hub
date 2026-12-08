@@ -22,19 +22,28 @@ VDOM="root"
 PHASE1="to-branch"           # IPsec phase1-interface name to rotate
 NEWCERT="vpn-cert-$(date +%Y%m%d)"   # name for the new local certificate on the FGT
 OLDERT="vpn-cert-OLD"        # existing cert to remove after cutover (optional)
-PEER="REMOTE-CA"             # remote CA/peer cert name (optional verification)
+PEER="fgt-peer"              # a `config user peer` object name on the FortiGate
+                              # (NOT a cert name: the phase1 `peer` datasource is user.peer)
 
 AUTH=(-H "Authorization: Bearer $TOKEN")
 JSON=(-H "Content-Type: application/json")
 BASE="https://$FGT/api/v2"
 
 # --- 1. Create a certificate + key on Linux ---------------------------------
-# Demo = self-signed. Production: generate a CSR (openssl req -new ...) and have
-# your internal/public CA sign it, then import the signed cert below.
+# MUST be a personal (leaf) cert: CA:FALSE + keyUsage. `openssl req -x509` on
+# OpenSSL 3.x emits CA:TRUE with no keyUsage, which FortiOS then refuses to
+# offer as an IPsec certificate ("entry not found in datasource" / PUT error -1).
+# Demo = self-signed leaf. Production: same CSR, signed by your CA.
+cat > leaf.ext <<EOF
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth,clientAuth
+subjectAltName=DNS:$NEWCERT
+EOF
 openssl genrsa -out vpn.key 2048
-openssl req -new -x509 -key vpn.key -out vpn.crt -days 365 \
-  -subj "/C=MY/O=Demo/CN=$NEWCERT" \
-  -addext "subjectAltName=DNS:$NEWCERT"
+openssl req -new -key vpn.key -out vpn.csr -subj "/C=MY/O=Demo/CN=$NEWCERT"
+openssl x509 -req -in vpn.csr -signkey vpn.key -out vpn.crt -days 365 -sha256 \
+  -extfile leaf.ext
 
 CERT_B64=$(base64 -w0 vpn.crt)
 KEY_B64=$(base64 -w0 vpn.key)
@@ -57,6 +66,9 @@ curl -sk -X POST "$BASE/monitor/vpn-certificate/local/import?vdom=$VDOM" \
 #   -d "{\"type\":\"ca\",\"certname\":\"$PEER\",\"file_content\":\"$CA_B64\"}"
 
 # --- 3. Point the IPsec phase1-interface at the new certificate --------------
+# Pre-flight: `set certificate ?` in `edit $PHASE1` must list $NEWCERT, and the
+# `peer` object must already exist (`config user peer`), else this PUT returns
+# HTTP 500 / error -1 with cli_error [] .
 curl -sk -X PUT "$BASE/cmdb/vpn.ipsec/phase1-interface/$PHASE1?vdom=$VDOM" \
   "${AUTH[@]}" "${JSON[@]}" \
   -d "{\"authmethod\":\"signature\",

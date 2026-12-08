@@ -27,29 +27,49 @@ Runnable script: [`examples/rotate-ipsec-cert.sh`](../examples/rotate-ipsec-cert
 
 ## Step 1 — Create the certificate + key on Linux
 
+The certificate must be a **personal (leaf) certificate**: `basicConstraints=CA:FALSE` plus
+`keyUsage`/`extendedKeyUsage`. FortiOS silently refuses to offer anything else as an IPsec
+`certificate` (import still returns 200 — see the trap below).
+
 ```bash
 # private key
 openssl genrsa -out vpn.key 2048
 
-# self-signed certificate (demo only)
-openssl req -new -x509 -key vpn.key -out vpn.crt -days 365 \
-  -subj "/C=MY/O=Demo/CN=vpn-cert-2026" \
-  -addext "subjectAltName=DNS:vpn-cert-2026"
+# extensions for a LEAF cert used for IKE
+cat > leaf.ext <<'EOF'
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth,clientAuth
+subjectAltName=DNS:vpn-cert-2026
+EOF
 
-# --- production: generate a CSR and have your CA sign it, import the signed cert ---
-# openssl req -new -key vpn.key -out vpn.csr -subj "/CN=vpn-cert-2026"
+# self-signed LEAF certificate (demo only)
+openssl req -new -key vpn.key -out vpn.csr -subj "/C=MY/O=Demo/CN=vpn-cert-2026"
+openssl x509 -req -in vpn.csr -signkey vpn.key -out vpn.crt -days 365 -sha256 -extfile leaf.ext
+
+# --- production: same CSR, signed by your CA instead ---
 # openssl x509 -req -in vpn.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
-#   -out vpn.crt -days 365 -sha256
+#   -out vpn.crt -days 365 -sha256 -extfile leaf.ext
 
 # base64 encode as a SINGLE line (-w0) for the JSON body
 CERT_B64=$(base64 -w0 vpn.crt)
 KEY_B64=$(base64 -w0 vpn.key)
 ```
 
-Sanity check the pair matches:
+> **Trap: `openssl req -new -x509 ...` produces a CA certificate.** On OpenSSL 3.x that one-shot
+> form defaults to `basicConstraints=critical,CA:TRUE` with no `keyUsage` at all. The import
+> succeeds (`status: success`) and `execute vpn certificate local verify` says the key matches,
+> but the cert is **not selectable** as an IPsec certificate — `set certificate <name>` answers
+> `entry not found in datasource`, and the phase1 `PUT` over the API fails with
+> **`error: -1`, HTTP 500**. Always build the leaf with an explicit `-extfile` (as above) or
+> pass `-addext basicConstraints=critical,CA:FALSE -addext keyUsage=critical,digitalSignature,keyEncipherment`.
+
+Sanity check the pair matches, and that the cert is a leaf:
 ```bash
 diff <(openssl x509 -in vpn.crt -noout -pubkey) <(openssl rsa -in vpn.key -pubout) && echo "key matches cert"
+openssl x509 -in vpn.crt -noout -text | grep -A2 'Basic Constraints'   # must read CA:FALSE
 ```
+
 
 ---
 
@@ -113,26 +133,58 @@ execute vpn certificate local verify <certname>
 
 This is the actual "rotate" — a partial update (`PUT`) of the phase1 object.
 
+**Prerequisites — both are checked against a datasource and fail the whole PUT if wrong:**
+
+1. `certificate` must name an installed **personal (leaf)** certificate (Step 1).
+2. `peer` must name a **`config user peer` object** (or a group), not the certificate itself
+   and not a CA certificate. Create it first if needed:
+   ```bash
+   # on the FortiGate CLI
+   config user peer
+       edit "fgt-peer"            # the object the phase1's `peer` will point at
+           set ca "Fortinet_CA"   # or your own CA cert name
+       next
+   end
+   ```
+   `set peer <name>` accepts only names present in that table — `Fortinet_CA`, a local
+   certificate name, or any other string returns `entry not found in datasource`.
+
+**Pre-flight (cheap, catches a bad cert before touching a live tunnel):**
+
+```bash
+# on the FortiGate CLI — does the new cert appear in the phase1 datasource?
+config vpn ipsec phase1-interface
+    edit to-branch
+        set certificate ?      # your cert must be listed
+        abort
+```
+If it is missing, the PUT below will fail with `error: -1` — go back to Step 1 (the cert is
+almost certainly CA:TRUE / has no keyUsage).
+
 ```bash
 curl -sk -X PUT "$BASE/cmdb/vpn.ipsec/phase1-interface/to-branch?vdom=$VDOM" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"authmethod":"signature",
        "certificate":["vpn-cert-2026"],
-       "peer":"REMOTE-CA",
+       "peer":"fgt-peer",
        "peertype":"any",
        "localid":"vpn-cert-2026",
        "localid-type":"fqdn",
        "send-cert-chain":"enable"}'
+# -> {"status":"success","http_status":200,...}
 ```
 
 | Field | Meaning |
 |---|---|
 | `authmethod` | `psk` or `signature`. Use `signature` for certificates. |
-| `certificate` | **Array** of up to 4 local cert names (per the API schema). |
-| `peer` / `peergrp` | Remote cert or CA name to verify the peer against. |
+| `certificate` | **Array** of up to 4 local **leaf** cert names. |
+| `peer` / `peergrp` | Name of a `config user peer` object (the CA/cert it trusts validates the remote). |
 | `peertype` | `any` accepts the first matching cert; other values pin a specific peer ID. |
 | `localid` / `localid-type` | Identity this FortiGate presents (`fqdn` or `asn1dn`). |
 | `send-cert-chain` | `enable` to send the full chain (needed with intermediate CAs). |
+
+Note: the *other* end must trust the certificate this end now presents (its own `user peer`
+object must chain to your CA), or the tunnel renegotiates into a down state. Rotate both ends.
 
 The change takes effect on the next IKE renegotiation. To force it immediately,
 bounce the tunnel (CLI): `diagnose vpn ike gateway flush` (or `execute vpn ipsec
@@ -222,6 +274,9 @@ phase1 `PUT` back to the old name.
 
 | Symptom | Cause / fix |
 |---|---|
+| `error: -1` / HTTP 500 on the phase1 `PUT`, `revision_changed: false` | A datasource check failed. The CLI names it: `entry not found in datasource`. Either `certificate` isn't an installed **leaf** cert (CA:TRUE / no keyUsage — rebuild per Step 1), or `peer` isn't a `config user peer` object name. |
+| `entry not found in datasource` on `set certificate <name>` | The cert exists but is not selectable: it's a CA certificate (`basicConstraints CA:TRUE`) or lacks `keyUsage`. `openssl req -x509` on OpenSSL 3.x produces exactly that. |
+| Import returns 200 but the cert never appears anywhere | Same cause — the import itself doesn't validate the leaf/CA distinction, only the datasource does. |
 | `-396` on import | You sent `type: "local"` **with** `key_file_content`. `local` = cert-only (key already on the box). Use `type: "regular"` for cert+key. |
 | `-23` on import | The `certname` already exists on the box. Delete it (`DELETE /cmdb/vpn.certificate/local/<name>`) or pick another name. |
 | `-328` on import | The same certificate **content** is already installed under another name (duplicate), or the cert/key pair can't be validated (mismatched pair, or DER-base64 instead of armored-PEM-base64). |
