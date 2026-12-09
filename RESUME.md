@@ -181,13 +181,20 @@ variant.
 - **DEMO SCRIPT (2026-12-09):** `fortigate-api/test-cert-rotate/demo-cert-rotate.py` runs the whole
   flow live on all units. `--all --commit` installs one shared demo CA + per-unit leaves and flips
   every phase1, leaving every VPN on the new cert (writes `demo-commit-<ts>.snapshot.json`; undo with
-  `--restore <that file>`). `fortiapi.py` now retries the transient "Remote end closed connection"
-  drops (FortiOS reloads mgmt daemons when a peer CA / phase1 cert changes) — without it a run dies
-  mid-rotation and leaves the lab half-flipped.
-- **CURRENT LAB STATE (2026-12-09 03:35 UTC): rotated and committed** — all 4 VPNs are UP and
-  authenticate with `demo-leaf-<unit>-20261209033517` (peer CA `demo-trustca-20261209033517`), NOT
-  `Fortinet_Factory`. To return to the factory PKI:
-  `python3 fortigate-api/test-cert-rotate/demo-cert-rotate.py --restore fortigate-api/test-cert-rotate/demo-commit-20261209033517.snapshot.json`.
+  `--restore <that file>`). `fortiapi.py` retries the transient "Remote end closed connection" drops
+  (FortiOS reloads mgmt daemons when a peer CA / phase1 cert changes).
+- **LOW-DOWNTIME ROLLING (2026-12-09):** `--persist-ca` keeps the CA in `test-cert-rotate/demo-ca/`
+  (gitignored) and reuses it, so later runs only swap a *leaf* (peer trust never moves). `--rolling`
+  rotates targets one at a time, waiting for each unit's VPN before the next:
+  `demo-cert-rotate.py --rolling --persist-ca hub1 hub2`. Measured with `fgt_ping.py` (full-window
+  pinger — `fgt_cli.py` truncates a long ping): the branch->App ping lost a single ~5 s gap at the
+  hub1 rekey and 0 at hub2. Tighten DPD (retrycount 1 / retryinterval 1) or add BGP multipath to
+  close that gap.
+- **CURRENT LAB STATE (2026-12-09 03:43 UTC):** all 4 VPNs UP on the persistent CA
+  `demo-rotation-ca`; hubs authenticate with `demo-leaf-hub{1,2}-20261209034259`, the branch with
+  `demo-leaf-remote-20261209034128` (untouched by the roll). Undo to the factory PKI:
+  `demo-cert-rotate.py --restore fortigate-api/test-cert-rotate/demo-commit-20261209034259.snapshot.json`
+  (then delete `test-cert-rotate/demo-ca/`).
 
 ## [SUPERSEDED] STATUS: TORN DOWN 2026-12-08 15:2x UTC (destroy-20261208-1516.log) - 98 destroyed,
 ## "Destroy complete! Resources: 98 destroyed." Verified afterwards in ap-southeast-5: state = 0

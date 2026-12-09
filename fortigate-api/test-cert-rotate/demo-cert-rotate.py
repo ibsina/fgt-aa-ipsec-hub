@@ -33,6 +33,16 @@ Usage:
   ./demo-cert-rotate.py --restore demo-commit-<ts>.snapshot.json   # undo a commit
   ./demo-cert-rotate.py --all --phase1 to-branch   # only that tunnel, still all units
 
+Zero-downtime rolling rotation (the one to use on a live pair):
+  ./demo-cert-rotate.py --all --commit --persist-ca       # ONCE: move every unit onto a saved CA
+  ./demo-cert-rotate.py --rolling --persist-ca hub1 hub2  # ROLL: re-leaf hub1, wait for its VPN to
+                                                          # come back, then re-leaf hub2 - the branch
+                                                          # is untouched and no tunnel drops.
+  A persistent CA (test-cert-rotate/demo-ca/, gitignored) is created on the first run and reused
+  after, so the peers' trust never changes and a roll only swaps a leaf = no outage. Rotating a hub
+  and the branch together on a NEW CA (plain --all --commit) DOES blip both tunnels - that is the
+  coordinated cutover, not the rolling one.
+
 Needs: openssl + python3 (stdlib only). devices.json is auto-detected in the
 parent directory (fortigate-api/), or pass --devices.
 """
@@ -119,6 +129,19 @@ def gen_ca(name: str, target: str):
     if not os.path.exists(crt):
         raise SystemExit("openssl CA failed:\n" + r.stderr)
     return crt, key
+
+
+def load_or_create_ca(ca_dir: str, name: str):
+    """A PERSISTENT demo CA: created once, reused forever. Because the peers keep
+    trusting this one CA, later rotations only swap a unit's *leaf* - the peer trust
+    never changes, so a rolling rotation keeps every tunnel up (zero downtime).
+    Returns (crt, key, created)."""
+    os.makedirs(ca_dir, exist_ok=True)
+    crt, key = os.path.join(ca_dir, name + ".crt"), os.path.join(ca_dir, name + ".key")
+    if os.path.exists(crt) and os.path.exists(key):
+        return crt, key, False
+    crt, key = gen_ca(name, ca_dir)
+    return crt, key, True
 
 
 def gen_leaf_signed(target: str, name: str, ca_crt: str, ca_key: str):
@@ -387,15 +410,22 @@ def do_restore(args) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Demo the IPsec cert-rotation REST API using devices.json.")
-    ap.add_argument("device", nargs="?", default="hub2",
-                    help="key in devices.json (hub1|hub2|remote) or 'all' - default hub2")
-    ap.add_argument("--all", action="store_true", help="rotate EVERY device in devices.json at once (parallel)")
+    ap.add_argument("device", nargs="*",
+                    help="key(s) in devices.json (e.g. 'hub1 hub2 remote'); default 'hub2', or use --all")
+    ap.add_argument("--all", action="store_true", help="rotate EVERY device in devices.json (parallel unless --rolling)")
     ap.add_argument("--devices", default=DEFAULT_DEVICES, help="path to devices.json")
     ap.add_argument("--phase1", default="auto",
                     help="phase1-interface name, or 'auto' (default: ALL phase1s on each unit)")
     ap.add_argument("--commit", action="store_true",
                     help="KEEP the rotation (all VPNs end on the new cert); sets up a shared CA so the "
                          "tunnels stay up. Writes a restore snapshot. Use with --all for a coordinated run.")
+    ap.add_argument("--rolling", action="store_true",
+                    help="rotate the targets ONE AT A TIME, waiting for each unit's VPN to come back up "
+                         "before touching the next (implies --commit). Pair with --persist-ca for a "
+                         "leaf-only roll that keeps every tunnel up.")
+    ap.add_argument("--persist-ca", action="store_true", dest="persist_ca",
+                    help="create/reuse a PERSISTENT demo CA under test-cert-rotate/demo-ca/. Once every "
+                         "unit trusts it, later runs only swap leaves -> zero-downtime rolling rotations.")
     ap.add_argument("--restore", metavar="SNAPSHOT", help="undo a --commit run from its snapshot file")
     ap.add_argument("--dry-run", action="store_true", help="skip the phase1 flip (certs still created)")
     ap.add_argument("--keep", action="store_true", help="keep the demo certs after the run")
@@ -404,6 +434,7 @@ def main() -> int:
     ap.add_argument("--settle", type=int, default=30, help="max seconds to wait for IKE to renegotiate (default 30)")
     ap.add_argument("--tag", default=None, help="suffix for the demo cert names (default: UTC timestamp)")
     args = ap.parse_args()
+    args.commit = args.commit or args.rolling          # a rolling run always keeps the new cert
 
     if not os.path.exists(args.devices):
         print(f"no devices.json at {args.devices}")
@@ -413,7 +444,12 @@ def main() -> int:
 
     devs = json.load(open(args.devices))
     keys = [k for k in devs if not k.startswith("_")]
-    targets = keys if (args.all or args.device == "all") else [args.device]
+    if args.all or args.device == ["all"]:
+        targets = keys
+    elif args.device:
+        targets = args.device
+    else:
+        targets = ["hub2"]
     for t in targets:
         if t not in devs:
             print(f"device '{t}' not in {args.devices}; have: {keys}")
@@ -421,20 +457,42 @@ def main() -> int:
 
     args.ts = args.tag or _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%d%H%M%S")
     trust = None
-    if args.commit:
+    if args.persist_ca or args.rolling:
+        # One CA, kept forever: peers trust it once, so later runs only swap a
+        # unit's leaf and the trust (and the tunnel) never changes.
+        ca_dir = os.path.join(HERE, "demo-ca")
+        ca_crt, ca_key, created = load_or_create_ca(ca_dir, "demo-rotation-ca")
+        trust = {"name": "demo-rotation-ca", "crt": ca_crt, "key": ca_key}
+        print(_c("1;36", f"persistent CA 'demo-rotation-ca' {'CREATED' if created else 'reused'}  ({ca_dir})"))
+    elif args.commit:
         tmp_root = tempfile.mkdtemp(prefix="certdemo-ca-")
         ca_name = f"demo-trustca-{args.ts}"
         ca_crt, ca_key = gen_ca(ca_name, tmp_root)
         trust = {"name": ca_name, "crt": ca_crt, "key": ca_key}
 
     lock = threading.Lock()
-    mode = "AT ONCE (parallel)" if len(targets) > 1 else "serially"
+    if args.rolling:
+        mode = "ONE AT A TIME (rolling)"
+    elif len(targets) > 1:
+        mode = "AT ONCE (parallel)"
+    else:
+        mode = "serially"
     verb = "COMMIT" if args.commit else "rotate"
     print(_c("1;36", f"=== {verb} {len(targets)} FortiGate(s) {mode}: {', '.join(targets)} ==="))
     t0 = time.time()
     results: dict[str, dict] = {}
 
-    if len(targets) == 1:
+    if args.rolling:
+        for i, t in enumerate(targets):
+            results[t] = run_one(t, devs[t], args, Rep(t, lock), trust)
+            r = results[t]
+            if r.get("up"):
+                tail = " - waiting for the VPN before the next unit" if i + 1 < len(targets) else " - done"
+                print(_c("1;32", f"\n>>> {t}: VPN UP on the new cert{tail}"))
+            else:
+                print(_c("1;33", f"\n>>> {t}: VPN NOT UP on the new cert - stopping the roll"))
+                break
+    elif len(targets) == 1:
         t = targets[0]
         results[t] = run_one(t, devs[t], args, Rep(t, lock), trust)
     else:

@@ -52,3 +52,6 @@ fortigate-api/test-cert-rotate/*.crt
 fortigate-api/test-cert-rotate/*.csr
 fortigate-api/rotate-test/
 
+# persistent demo CA for zero-downtime rolling rotations (contains a PRIVATE KEY)
+fortigate-api/test-cert-rotate/demo-ca/
+

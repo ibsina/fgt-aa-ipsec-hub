@@ -117,6 +117,11 @@ python3 tests/test_mcp_client.py   # MCP client drives the (containerized) serve
   unchanged); **`--commit`** installs one shared demo CA on all units, signs a per-unit leaf from
   it, flips every phase1 and **keeps the rotation so every VPN ends up on the new cert** (writes a
   `demo-commit-<ts>.snapshot.json` you can feed back with `--restore` to undo in one command).
+  For a live pair, **`--rolling`** rotates the targets **one at a time**, waiting for each unit's
+  VPN to come back before touching the next, and **`--persist-ca`** keeps the CA in
+  `test-cert-rotate/demo-ca/` so later runs only swap a *leaf* — the peers' trust never changes, so
+  a `--rolling --persist-ca hub1 hub2` roll re-leafs one hub, waits, then the other, with no
+  tunnel torn down by a trust change.
 - [`docs/API-REFERENCE.md`](docs/API-REFERENCE.md) — curated CMDB endpoint/field reference.
 
 ## Regenerating the reference

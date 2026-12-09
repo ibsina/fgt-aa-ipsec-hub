@@ -17,6 +17,23 @@ FortiGate in `devices.json` at once, and with **`--commit`** it installs one sha
 units, signs a per-unit leaf, flips every phase1 and **keeps it — so every VPN ends up on the new
 cert** (undo with `--restore <snapshot>`).
 
+**Low-downtime rolling rotation.** A cert change only costs downtime if the *CA* (the peers'
+trust) changes — that drops the tunnel until the far end is rotated too. So for a live pair, keep
+the CA and rotate only leaves, one unit at a time:
+
+```bash
+./demo-cert-rotate.py --all --commit --persist-ca        # ONCE: move every unit onto the saved CA
+./demo-cert-rotate.py --rolling --persist-ca hub1 hub2   # re-leaf hub1, wait for its VPN, then hub2
+```
+
+`--persist-ca` stores the CA under `test-cert-rotate/demo-ca/` and reuses it, so every later run
+just swaps a leaf and the trust never moves. `--rolling` does the targets sequentially, waiting for
+each unit's VPN to come back before touching the next, and stops the roll if a unit does not
+recover. Measured on the lab (branch FortiGate pinging an App VM across the roll): the **hub1**
+rekey cost a single ~5 s gap — the branch's BGP path reconverged onto the other hub — and the
+**hub2** rekey cost **nothing** (the branch had already moved off it). A tighter DPD
+(`dpd-retrycount 1` / `dpd-retryinterval 1`) or BGP multipath would shrink that last gap.
+
 ---
 
 ## What you need
