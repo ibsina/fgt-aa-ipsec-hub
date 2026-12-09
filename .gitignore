@@ -38,3 +38,8 @@ client_secret_*.json
 lacework-*.json
 tool-server-export.json
 
+# Editor swap/backup files
+*.swp
+*.swo
+*~
+

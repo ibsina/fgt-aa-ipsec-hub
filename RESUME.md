@@ -179,7 +179,7 @@ variant.
   **CA:TRUE with no keyUsage**, so FortiOS never offers them as IPsec certificates — rebuild
   them as leaves (see the doc's Step 1 trap) before any rotation.
 
-## STATUS: TORN DOWN 2026-12-08 15:2x UTC (destroy-20261208-1516.log) - 98 resources destroyed,
+## [SUPERSEDED] STATUS: TORN DOWN 2026-12-08 15:2x UTC (destroy-20261208-1516.log) - 98 destroyed,
 ## "Destroy complete! Resources: 98 destroyed." Verified afterwards in ap-southeast-5: state = 0
 ## resources, 0 EIPs (all 4 released), only the default VPC left, TGW `deleted`, all 6 instances
 ## `terminated`, no orphan EBS volumes. Region is clean; nothing here is billing.
@@ -213,3 +213,32 @@ variant.
 ## - Web pages: http://43.217.194.200:8081 -> 200 (App VPC1), :8082 -> 200 (App VPC2).
 ## Orphaned IAM roles from past applies (cost nothing): fgthaiamrole{fym,iow,jdx,wuz,zax}
 ## + matching fgtiamhaprofile* profiles (same list as before this deployment).
+
+---
+
+## STATUS: REDEPLOYED + VERIFIED 2026-12-09 ~01:2x UTC (ap-southeast-5) - LIVE
+- `terraform apply`: **98 added, 0 changed, 0 destroyed** (apply-redeploy-20261209-0122.log).
+- `provision_fgt.py` re-pushed IPsec + BGP + FGSP + VIPs (provision-redeploy-20261209-0122.log).
+- App VMs re-created (`-replace=aws_instance.app1ubuntu/app2ubuntu`) to clear the first-boot
+  web-server race.
+- Helper: `./run-redeploy.sh` chains apply -> provision -> App-VM replace in one pass.
+
+New EIPs this deploy (devices.json + README addresses are updated):
+- hub1 **56.68.62.123** (port3 10.0.0.54) · hub2 **56.69.104.84** (port3 10.0.0.118) · branch FGT **43.217.60.172**
+- branch Ubuntu 56.69.168.127 (172.16.0.100); App VPC1 192.168.50.200; App VPC2 192.168.100.200
+- TGW tgw-01154e793764830fa; hub VPC vpc-09cdeccbfa40adce4
+
+VERIFIED:
+- All 3 FGTs `describe-instance-status` = ok ok.
+- IPsec: hub1/hub2 `to-branch` 1/1; branch `to-hub1` + `to-hub2` 1/1 (selectors up).
+- eBGP Established: branch<->hub1 (PfxRcd 2), branch<->hub2 (2), each hub<->TGW (2 each).
+- End-to-end: branch FGT `execute ping 192.168.50.200` and `192.168.100.200` = **0% loss**.
+- PQC `PQC-KEM (IKE): yes` / `PQC-KEM (all IPsec): yes`; X.509 `peer-id-auth: yes`;
+  TCP-AO `diagnose sys tcp-auth-options` -> `alg=2(aes128)` on hub1.
+- FGSP: hub2 `diagnose sys session sync` recv create=134, udp recv=492, `peerip=10.0.0.54`.
+- Web VIPs http://56.68.62.123:8081 -> 200, :8082 -> 200; FGT GUI 8443 -> 200.
+
+REST API (new): api-user `hermes-api` (super_admin, trusthost `54.180.138.29/32` = Hermes host
+egress) minted on all 3 with `tools/fgt_gen_token.py` (instance-ID as admin password).
+**Auth: use the `Authorization: Bearer <token>` header; `?access_token=` returns 401 on v8.0.2.**
+Tokens live in `fortigate-api/devices.json` (gitignored).
