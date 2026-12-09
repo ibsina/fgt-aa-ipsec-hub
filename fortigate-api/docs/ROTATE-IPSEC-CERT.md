@@ -64,7 +64,8 @@ KEY_B64=$(base64 -w0 vpn.key)
 > **Trap: `openssl req -new -x509 ...` produces a CA certificate.** On OpenSSL 3.x that one-shot
 > form defaults to `basicConstraints=critical,CA:TRUE` with no `keyUsage` at all. Every install
 > path still returns `status: success`, but the cert can never be used for IKE: the phase1 `PUT`
-> fails with **`error: -1`, HTTP 500** and `revision_changed: false`. Build the leaf with an
+> fails with **`error: -3`, HTTP 500** and `revision_changed: false`, `cli_error` naming the cert
+> (`["entry not found in datasource", "value parse error before '<name>'", ...]`). Build the leaf with an
 > explicit `-extfile` (as above), or pass
 > `-addext basicConstraints=critical,CA:FALSE -addext keyUsage=critical,digitalSignature,keyEncipherment`.
 
@@ -331,8 +332,8 @@ API equivalent:
 
 | Symptom | Cause / fix |
 |---|---|
-| `error: -1` / HTTP 500 on the phase1 `PUT`, `revision_changed: false`, `cli_error: []` | A datasource check failed: `certificate` is not an installed **leaf** cert (CA:TRUE / no `keyUsage` — rebuild per Step 1), or `peer` is not a `user peer` object name. Run the Step 3 pre-flight to tell which. |
-| Install returns 200 but the tunnel `PUT` fails with `-1` | The cert is a CA certificate. `openssl req -x509` on OpenSSL 3.x produces exactly that; rebuild as a leaf. |
+| `error: -3` / HTTP 500 on the phase1 `PUT`, `revision_changed: false`, `cli_error: ["entry not found in datasource", "value parse error before '<name>'", ...]` | A datasource check failed: `certificate` is not an installed **leaf** cert (CA:TRUE / no `keyUsage` — rebuild per Step 1), or `peer` is not a `user peer` object name. The `cli_error` names the offending value; the FortiOS CLI `set certificate ?` / `set peer ?` in the tunnel confirms which datasource it belongs to. (Older builds report this same condition as `error: -1` with an empty `cli_error`.) |
+| Install returns 200 but the tunnel `PUT` fails with `-3` (or `-1`) | The cert is a CA certificate. `openssl req -x509` on OpenSSL 3.x produces exactly that; rebuild as a leaf. |
 | CMDB POST: `-145`, `The field private-key is empty!` | `private-key` is mandatory — send the PEM private key with the certificate. |
 | CMDB POST: `-5` | "A duplicate entry already exists" — the `name` is taken. `PUT` that entry to rotate in place. |
 | CMDB POST: `-56` | The same certificate content is installed under another name (duplicate). |
