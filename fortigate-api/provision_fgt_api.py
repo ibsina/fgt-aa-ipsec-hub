@@ -91,7 +91,9 @@ def hub_doc(remote_eip, local, peer):
 def hub_bgp(peer):
     # Top-level scalar fields only; the neighbor goes via the nested endpoint so
     # we don't replace the whole neighbor table (which also holds the TGW peer).
-    return {"top": {"keepalive-timer": 3, "holdtime-timer": 9},
+    # ebgp-multipath: load-share the branch prefixes across the two A/A hubs (ECMP).
+    return {"top": {"keepalive-timer": 3, "holdtime-timer": 9,
+                    "ebgp-multipath": "enable"},
             "neighbors": [{"ip": peer, "remote-as": REMOTE_ASN}],
             "redistribute": []}
 
@@ -150,7 +152,8 @@ def remote_doc(hub1_eip, hub2_eip, remote_ip):
 
 def remote_bgp(remote_ip):
     return {"top": {"as": REMOTE_ASN, "router-id": remote_ip,
-                    "keepalive-timer": 3, "holdtime-timer": 9},
+                    "keepalive-timer": 3, "holdtime-timer": 9,
+                    "ebgp-multipath": "enable"},
             "neighbors": [{"ip": H1_LOCAL, "remote-as": HUB1_ASN},
                           {"ip": H2_LOCAL, "remote-as": HUB2_ASN}],
             "redistribute": [{"name": "connected", "status": "enable"}]}

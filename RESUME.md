@@ -190,10 +190,18 @@ variant.
   pinger — `fgt_cli.py` truncates a long ping): the branch->App ping lost a single ~5 s gap at the
   hub1 rekey and 0 at hub2. Tighten DPD (retrycount 1 / retryinterval 1) or add BGP multipath to
   close that gap.
-- **CURRENT LAB STATE (2026-12-09 03:43 UTC):** all 4 VPNs UP on the persistent CA
-  `demo-rotation-ca`; hubs authenticate with `demo-leaf-hub{1,2}-20261209034259`, the branch with
-  `demo-leaf-remote-20261209034128` (untouched by the roll). Undo to the factory PKI:
-  `demo-cert-rotate.py --restore fortigate-api/test-cert-rotate/demo-commit-20261209034259.snapshot.json`
+- **BGP ECMP (2026-12-09):** `set ebgp-multipath enable` (+ ibgp) applied LIVE to all three FGTs and
+  baked into `provision_fgt_api.py`. The branch now installs BOTH App-VPC prefixes via `to-hub1`
+  (169.254.1.1) AND `to-hub2` (169.254.1.5), priority 1 each. NOTE: it does **not** remove the
+  cert-roll blip — during a phase1 cert change the tunnel interface stays UP (only the IKE SA
+  renegotiates), so the branch keeps hashing into it; measured ~7 pkts lost at the first hub's rekey,
+  ~1 at the second. For a genuinely lossless roll, tighten DPD (retrycount 1 / retryinterval 1) so
+  the branch abandons the rekeying path in ~1-2 s. (Also seen: hub2's second TGW BGP peer
+  169.254.102.3 is `never Connect` while .2 is up — the path works via .2; worth a look.)
+- **CURRENT LAB STATE (2026-12-09 04:22 UTC):** all 4 VPNs UP on the persistent CA
+  `demo-rotation-ca`; hubs authenticate with `demo-leaf-hub{1,2}-20261209042158`, the branch with
+  `demo-leaf-remote-20261209034128` (untouched by the rolls). Undo to the factory PKI:
+  `demo-cert-rotate.py --restore fortigate-api/test-cert-rotate/demo-commit-20261209042158.snapshot.json`
   (then delete `test-cert-rotate/demo-ca/`).
 
 ## [SUPERSEDED] STATUS: TORN DOWN 2026-12-08 15:2x UTC (destroy-20261208-1516.log) - 98 destroyed,
