@@ -27,6 +27,8 @@ fortigate-api/
 ├── tools/
 │   ├── fgt_api_user.py      # one-time: create a REST API admin token over SSH
 │   └── gen_reference.py     # regenerate docs/API-REFERENCE.md from the Swagger specs
+├── test-cert-rotate/
+│   └── demo-cert-rotate.py  # end-to-end cert-rotation demo: trap -> leaf -> flip -> verify (--commit)
 ├── docs/API-REFERENCE.md    # curated endpoint + body-field cheat-sheet
 └── tests/                   # mock-FortiOS server + 4 test suites (no device needed)
 ```
@@ -97,6 +99,10 @@ python3 tests/test_mcp_client.py   # MCP client drives the (containerized) serve
 - **Session:** set `FGT_USER`/`FGT_PASS`; the client POSTs `/logincheck`.
 - **TLS:** FortiGates self-sign — verification off unless `FGT_VERIFY=1`.
 - **VDOM:** every call carries `?vdom=<name>` (`root` default); override `--vdom`.
+- **Transient drops are retried.** FortiOS sometimes closes the admin HTTPS connection
+  without a response while it is busy — a config change (e.g. a `user peer` CA edit or a phase1
+  flip) flushes IKE and reloads the mgmt daemons. The client sends `Connection: close` and retries
+  such drops up to 3x, so a rotation doesn't die on one lost response.
 
 ## Guides
 
@@ -105,6 +111,12 @@ python3 tests/test_mcp_client.py   # MCP client drives the (containerized) serve
   Runnable: [`examples/rotate-ipsec-cert.sh`](examples/rotate-ipsec-cert.sh) — reads the live
   phase1, the user-peer object and its CA first, then supports `--snapshot-only`, `--dry-run`,
   `--rollback <snapshot>` and `--retire-old`.
+- [`test-cert-rotate/demo-cert-rotate.py`](test-cert-rotate/demo-cert-rotate.py) — the same flow
+  as a live demo, auto-loading hosts/tokens from `devices.json`. Rotates every phase1 on one unit
+  or, with `--all`, **every FortiGate at once**. Default mode rolls back (leaves the unit
+  unchanged); **`--commit`** installs one shared demo CA on all units, signs a per-unit leaf from
+  it, flips every phase1 and **keeps the rotation so every VPN ends up on the new cert** (writes a
+  `demo-commit-<ts>.snapshot.json` you can feed back with `--restore` to undo in one command).
 - [`docs/API-REFERENCE.md`](docs/API-REFERENCE.md) — curated CMDB endpoint/field reference.
 
 ## Regenerating the reference

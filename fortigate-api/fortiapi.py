@@ -31,10 +31,12 @@ CLI examples:
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -103,16 +105,33 @@ class FortiGate:
             else:
                 body = data.encode() if isinstance(data, str) else data
 
+        # Force a fresh TCP connection per request: FortiOS closes idle keep-alive
+        # sockets, and reusing one yields "Remote end closed connection without
+        # response" on the next call.
+        headers.setdefault("Connection", "close")
         req = urllib.request.Request(url, data=body, method=method, headers=headers)
-        try:
-            with self._opener.open(req, timeout=self.timeout) as resp:
-                payload = resp.read()
-                if raw:
-                    return resp.status, payload.decode("utf-8", "replace")
-                return resp.status, json.loads(payload or b"{}")
-        except urllib.error.HTTPError as e:
-            payload = e.read().decode("utf-8", "replace")
-            raise FortiAPIError(e.code, payload, url) from None
+
+        # FortiOS sometimes drops the admin HTTPS connection without a response while
+        # it is busy (e.g. a config change flushes IKE and reloads the mgmt daemons).
+        # Retry those transient drops; a create that DID land comes back as a duplicate
+        # (-5), which the caller already handles.
+        attempts = 3
+        for attempt in range(1, attempts + 1):
+            try:
+                with self._opener.open(req, timeout=self.timeout) as resp:
+                    payload = resp.read()
+                    if raw:
+                        return resp.status, payload.decode("utf-8", "replace")
+                    return resp.status, json.loads(payload or b"{}")
+            except urllib.error.HTTPError as e:
+                payload = e.read().decode("utf-8", "replace")
+                raise FortiAPIError(e.code, payload, url) from None
+            except (http.client.RemoteDisconnected, http.client.BadStatusLine,
+                    ConnectionResetError, BrokenPipeError,
+                    urllib.error.URLError) as e:
+                if attempt >= attempts:
+                    raise
+                time.sleep(0.5 * attempt)
 
     # ---- auth -----------------------------------------------------------
     def login(self):

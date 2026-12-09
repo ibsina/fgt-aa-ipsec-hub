@@ -10,6 +10,13 @@ API-only; it reads the live phase1, the `user peer` and that peer's CA first, sn
 phase1 fields, and supports `--snapshot-only`, `--dry-run`, `--rollback <snapshot>` and
 `--retire-old`.
 
+Live demo: [`test-cert-rotate/demo-cert-rotate.py`](../test-cert-rotate/demo-cert-rotate.py) —
+auto-loads hosts/tokens from `devices.json` and walks the whole flow on screen (`pre-flight →`
+`CA:TRUE trap → leaf → flip → verify`), rolling back at the end. With **`--all`** it drives every
+FortiGate in `devices.json` at once, and with **`--commit`** it installs one shared CA on all
+units, signs a per-unit leaf, flips every phase1 and **keeps it — so every VPN ends up on the new
+cert** (undo with `--restore <snapshot>`).
+
 ---
 
 ## What you need

@@ -46,3 +46,9 @@ tool-server-export.json
 # demo-cert-rotate --commit snapshots (transient, machine-specific)
 demo-commit-*.snapshot.json
 
+# test-cert-rotate / rotate-test: manual probe artifacts (public certs + CSRs;
+# the matching private keys are already covered by *.key above)
+fortigate-api/test-cert-rotate/*.crt
+fortigate-api/test-cert-rotate/*.csr
+fortigate-api/rotate-test/
+
