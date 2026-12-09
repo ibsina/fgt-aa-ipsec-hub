@@ -43,3 +43,6 @@ tool-server-export.json
 *.swo
 *~
 
+# demo-cert-rotate --commit snapshots (transient, machine-specific)
+demo-commit-*.snapshot.json
+
