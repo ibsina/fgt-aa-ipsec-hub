@@ -178,6 +178,16 @@ variant.
   (CA `Fortinet_CA`). The local certs on hub1 (`vpn-cert-2026`, `vpn-cert3-2026`) are
   **CA:TRUE with no keyUsage**, so FortiOS never offers them as IPsec certificates — rebuild
   them as leaves (see the doc's Step 1 trap) before any rotation.
+- **DEMO SCRIPT (2026-12-09):** `fortigate-api/test-cert-rotate/demo-cert-rotate.py` runs the whole
+  flow live on all units. `--all --commit` installs one shared demo CA + per-unit leaves and flips
+  every phase1, leaving every VPN on the new cert (writes `demo-commit-<ts>.snapshot.json`; undo with
+  `--restore <that file>`). `fortiapi.py` now retries the transient "Remote end closed connection"
+  drops (FortiOS reloads mgmt daemons when a peer CA / phase1 cert changes) — without it a run dies
+  mid-rotation and leaves the lab half-flipped.
+- **CURRENT LAB STATE (2026-12-09 03:35 UTC): rotated and committed** — all 4 VPNs are UP and
+  authenticate with `demo-leaf-<unit>-20261209033517` (peer CA `demo-trustca-20261209033517`), NOT
+  `Fortinet_Factory`. To return to the factory PKI:
+  `python3 fortigate-api/test-cert-rotate/demo-cert-rotate.py --restore fortigate-api/test-cert-rotate/demo-commit-20261209033517.snapshot.json`.
 
 ## [SUPERSEDED] STATUS: TORN DOWN 2026-12-08 15:2x UTC (destroy-20261208-1516.log) - 98 destroyed,
 ## "Destroy complete! Resources: 98 destroyed." Verified afterwards in ap-southeast-5: state = 0
